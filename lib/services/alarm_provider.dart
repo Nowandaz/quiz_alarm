@@ -232,6 +232,13 @@ class AlarmProvider extends ChangeNotifier {
   List<AlarmItem> alarms = [];
   bool isAlarmRinging = false;
 
+  /// True from the moment a ring arrives until its quiz has closed.
+  bool get ringingNow =>
+      isAlarmRinging ||
+      _waiting.isNotEmpty ||
+      _ringsArriving > 0;
+  int _ringsArriving = 0;
+
   final Completer<void> _loaded = Completer<void>();
 
   /// Completes once saved alarms have been read from storage.
@@ -258,6 +265,9 @@ class AlarmProvider extends ChangeNotifier {
     _loadAlarms().then((_) => unawaited(refillQuestionBank()));
     _ringSubscription = this.backend.rings.listen(_onRing);
     SyncService.onAlarmsRestored = _loadAlarms;
+    // The quiz of a ringing alarm reads the question bank; a sync that
+    // rewrites the bank at that moment would keep it waiting.
+    SyncService.hold = () => ringingNow;
     Entitlements.instance.addListener(_planChanged);
   }
 
@@ -352,7 +362,12 @@ class AlarmProvider extends ChangeNotifier {
   Future<void> _onRing(AlarmRing ring) async {
     // On a cold start the ring event can arrive before storage is read.
     // Wait, so we match the real alarm instead of the generic fallback.
-    await loaded;
+    _ringsArriving++;
+    try {
+      await loaded;
+    } finally {
+      _ringsArriving--;
+    }
 
     final known = _alarmFor(ring.id);
     final matched =

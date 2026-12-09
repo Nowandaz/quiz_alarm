@@ -328,6 +328,44 @@ void main() {
       expect(await localQuestionIds('server'), ['b']);
     });
 
+    test('a large bank arrives whole (it is written in batches)', () async {
+      await start();
+      server.unit('u1');
+      server.topic('t1', 'u1');
+      for (var i = 0; i < 1250; i++) {
+        server.question('q$i', 't1', text: 'Question number $i?');
+      }
+      await SyncService.run();
+      expect(SyncService.status.value, startsWith('Up to date'));
+      expect((await localQuestionIds('server')).length, 1250);
+      // The same again changes nothing and loses nothing.
+      await SyncService.run(fullBank: true);
+      expect((await localQuestionIds('server')).length, 1250);
+    });
+
+    test('nothing is written while an alarm rings; it comes afterwards', () async {
+      await start();
+      server.unit('u1');
+      server.topic('t1', 'u1');
+      server.question('a', 't1');
+      var ringing = true;
+      SyncService.hold = () => ringing;
+      SyncService.holdRetry = const Duration(milliseconds: 50);
+      addTearDown(() {
+        SyncService.hold = () => false;
+        SyncService.holdRetry = const Duration(minutes: 1);
+      });
+      await SyncService.run();
+      expect(server.requests, isEmpty, reason: 'the quiz has the phone');
+      expect(await localQuestionIds('server'), isEmpty);
+
+      ringing = false;
+      // The run that was put off comes back by itself.
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      await SyncService.run();
+      expect(await localQuestionIds('server'), ['a']);
+    });
+
     test('marks and long answers: the header is sent and the fields are '
         'stored', () async {
       await start();

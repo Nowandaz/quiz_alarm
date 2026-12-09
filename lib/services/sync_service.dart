@@ -89,7 +89,30 @@ class SyncService {
   /// after that one.
   static Future<void> run({bool fullBank = false}) {
     if (fullBank) _fullWanted = true;
+    if (_current == null && hold()) {
+      // An alarm is ringing: its quiz needs the database to itself.
+      // Writing the bank now would leave it waiting for a question.
+      _timer?.cancel();
+      _timer = Timer(holdRetry, run);
+      return Future.value();
+    }
     return _current ??= _runAll().whenComplete(() => _current = null);
+  }
+
+  /// True while an alarm is ringing (set by the alarm provider). No sync
+  /// starts then, and one already fetching waits before it writes.
+  static bool Function() hold = () => false;
+
+  /// How soon a sync put off by [hold] is tried again.
+  static Duration holdRetry = const Duration(minutes: 1);
+
+  /// Waits (up to [AlarmProvider]'s longest ring) for a ringing alarm to
+  /// be over before the bank is written.
+  static Future<void> _waitForQuiet() async {
+    final until = DateTime.now().add(const Duration(minutes: 20));
+    while (hold() && DateTime.now().isBefore(until)) {
+      await Future<void>.delayed(const Duration(seconds: 3));
+    }
   }
 
   static bool _fullWanted = false;
@@ -488,6 +511,7 @@ class SyncService {
     var needFull = false;
     final pictures = <String, String>{}; // question id -> web address
 
+    await _waitForQuiet();
     await db.transaction((txn) async {
       final liveUnits = <String>{};
       for (final u in units) {
@@ -608,6 +632,19 @@ class SyncService {
           "UPDATE questions SET source = 'stale' WHERE source IN ('seed', 'server')",
         );
       }
+      // The questions go in as batches: one call to the database for a
+      // few hundred rows instead of two per question. A full comparison
+      // of a bank of thousands took minutes the slow way, and for all
+      // that time nothing else (a ringing alarm's quiz) could read it.
+      var batch = txn.batch();
+      var queued = 0;
+      Future<void> flush({bool force = false}) async {
+        if (queued == 0 || (!force && queued < 400)) return;
+        await batch.commit(noResult: true);
+        batch = txn.batch();
+        queued = 0;
+      }
+
       for (final q in questions) {
         final id = q['id'] as String;
         final gone =
@@ -615,9 +652,10 @@ class SyncService {
             q['status'] != 'published' ||
             !liveTopics.contains(q['topic_id']);
         if (gone) {
-          changed |=
-              await txn.delete('questions', where: 'id = ?', whereArgs: [id]) >
-              0;
+          batch.delete('questions', where: 'id = ?', whereArgs: [id]);
+          queued++;
+          changed = true;
+          await flush();
           continue;
         }
         final text = (q['text'] as String).trim();
@@ -625,12 +663,12 @@ class SyncService {
         final image = _localImage('${q['image_path'] ?? ''}', folder);
         if (image.startsWith('http') && folder != null) pictures[id] = image;
         // A generated copy of the same question gives way to the curated one.
-        await txn.delete(
+        batch.delete(
           'questions',
           where: 'topic_id = ? AND text_key = ? AND id != ?',
           whereArgs: [q['topic_id'], key, id],
         );
-        await txn.rawInsert(
+        batch.rawInsert(
           'INSERT INTO questions(id, topic_id, type, text, text_key, options, '
           'answer, alt_answers, explanation, image, source, created_at, '
           'marks, long_answer, key_points, revealed) '
@@ -662,8 +700,11 @@ class SyncService {
             jsonEncode(Question.cleanKeyPoints(q['key_points'])),
           ],
         );
+        queued += 2;
         changed = true;
+        await flush();
       }
+      await flush(force: true);
 
       for (final id in withdrawn) {
         changed |=

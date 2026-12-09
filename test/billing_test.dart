@@ -60,7 +60,7 @@ const _onPro = {
   'premium': true,
   'tier': 'pro',
   'tier_name': 'Pro',
-  'expires': '2026-12-21T10:00:00+00:00',
+  'expires': '2030-12-21T10:00:00+00:00',
 };
 
 /// Makes the payment server answer with [reply]. Returns the requests.
@@ -128,7 +128,7 @@ void main() {
     expect(offer.premium, isTrue);
     expect(offer.tier, 'pro');
     expect(offer.tierName, 'Pro');
-    expect(offer.expires, DateTime.utc(2026, 12, 21, 10));
+    expect(offer.expires, DateTime.utc(2030, 12, 21, 10));
     expect(offer.planLabel, 'Pro until ${Billing.day(offer.expires!)}');
     expect(Billing.last, same(offer));
   });
@@ -168,7 +168,7 @@ void main() {
     expect(free.planLabel, 'Free plan');
     expect(byHand.planLabel, 'Premium');
     expect(pro.planLabel, 'Pro');
-    expect(Billing.day(DateTime(2026, 12, 21)), '21 Dec 2026');
+    expect(Billing.day(DateTime(2030, 12, 21)), '21 Dec 2030');
     expect(
       const PaymentStatus(state: PaymentState.paid, premium: true).planName,
       'premium',
@@ -310,7 +310,7 @@ void main() {
       );
       expect(payment.paid!.paid, isTrue);
       expect(payment.paid!.tierName, 'Pro');
-      expect(payment.paid!.expires, DateTime.utc(2026, 12, 21, 10));
+      expect(payment.paid!.expires, DateTime.utc(2030, 12, 21, 10));
       expect(await pending(), isNull);
       expect(Billing.changes.value, before + 1);
       expect(fetched, 1);
@@ -360,7 +360,7 @@ void main() {
           'premium': true,
           'tier': 'pro',
           'tier_name': 'Pro',
-          'expires': '2026-12-21T10:00:00+00:00',
+          'expires': '2030-12-21T10:00:00+00:00',
         }),
       );
       final before = Billing.changes.value;
@@ -372,7 +372,7 @@ void main() {
       expect(status.premium, isTrue);
       expect(status.tier, 'pro');
       expect(status.planName, 'Pro');
-      expect(status.expires, DateTime.utc(2026, 12, 21, 10));
+      expect(status.expires, DateTime.utc(2030, 12, 21, 10));
       expect(await pending(), isNull);
       expect(Billing.changes.value, before + 1);
       expect(fetched, 1);
@@ -598,7 +598,7 @@ void main() {
     Finder rich(String text) => find.text(text, findRichText: true);
     final codeBox = find.byType(TextField).first;
     final phoneBox = find.widgetWithText(TextField, 'M-Pesa number');
-    final expires = Billing.day(DateTime.utc(2026, 12, 21, 10));
+    final expires = Billing.day(DateTime.utc(2030, 12, 21, 10));
 
     http.Response quoteFor(http.Request request) {
       final body = jsonDecode(request.body) as Map<String, dynamic>;
@@ -852,7 +852,7 @@ void main() {
             'premium': answer == 'paid',
             'tier': answer == 'paid' ? 'pro' : '',
             'tier_name': answer == 'paid' ? 'Pro' : '',
-            'expires': answer == 'paid' ? '2026-12-21T10:00:00+00:00' : null,
+            'expires': answer == 'paid' ? '2030-12-21T10:00:00+00:00' : null,
           }),
         },
       );

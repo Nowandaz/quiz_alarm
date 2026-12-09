@@ -142,6 +142,25 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
   }
 
+  testWidgets('a bank that does not answer never leaves an endless spinner: '
+      'the alarm can be retried or dismissed', (tester) async {
+    AlarmRingScreen.loadLimit = Duration.zero;
+    addTearDown(
+      () => AlarmRingScreen.loadLimit = const Duration(seconds: 8),
+    );
+    await ring(tester, answer: 'Atropine');
+    expect(find.text('A question could not be loaded.'), findsOneWidget);
+    expect(find.text('Dismiss alarm'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+
+    AlarmRingScreen.loadLimit = const Duration(seconds: 8);
+    await tester.tap(find.text('Try again'));
+    await settle(tester);
+    expect(find.text('A question could not be loaded.'), findsNothing);
+    expect(find.byType(TextField), findsOneWidget);
+    await close(tester);
+  });
+
   testWidgets('a long answer question is never asked, also in the preview', (
     tester,
   ) async {

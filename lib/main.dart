@@ -80,7 +80,9 @@ Future<void> main() async {
     SyncService.schedule(const Duration(seconds: 1));
     UsagePing.send();
   });
-  SyncService.schedule(const Duration(seconds: 3));
+  // Not at once: an alarm may be what opened the app, and its quiz goes
+  // first (see SyncService.hold).
+  SyncService.schedule(const Duration(seconds: 10));
 
   runApp(
     MultiProvider(

@@ -37,6 +37,10 @@ class AlarmRingScreen extends StatefulWidget {
 
   const AlarmRingScreen({super.key, required this.alarm, this.preview = false});
 
+  /// How long a question may take to come out of the bank before the
+  /// screen says so (tests shorten it).
+  static Duration loadLimit = const Duration(seconds: 8);
+
   /// Told the name of each right/wrong sound as it is played (tests only).
   @visibleForTesting
   static void Function(String name)? debugOnSfx;
@@ -194,7 +198,9 @@ class _AlarmRingScreenState extends State<AlarmRingScreen> {
         exclude: _shown,
         // Nobody half asleep can type four points (also in a preview).
         longAnswers: false,
-      );
+        // Never an endless spinner over a ringing alarm: if the bank
+        // does not answer, say so and offer "Try again" and "Dismiss".
+      ).timeout(AlarmRingScreen.loadLimit);
     } catch (e) {
       debugPrint('Could not load a question: $e');
     }
