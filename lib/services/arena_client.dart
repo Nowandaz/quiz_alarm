@@ -61,15 +61,16 @@ class ArenaClient {
     };
     final http.Response res;
     try {
-      res =
-          await (method == 'GET'
-                  ? httpClient.get(uri, headers: headers)
-                  : httpClient.post(
-                      uri,
-                      headers: headers,
-                      body: jsonEncode(body ?? const <String, dynamic>{}),
-                    ))
-              .timeout(const Duration(seconds: 20));
+      final request = switch (method) {
+        'GET' => httpClient.get(uri, headers: headers),
+        'DELETE' => httpClient.delete(uri, headers: headers),
+        _ => httpClient.post(
+          uri,
+          headers: headers,
+          body: jsonEncode(body ?? const <String, dynamic>{}),
+        ),
+      };
+      res = await request.timeout(const Duration(seconds: 20));
     } on TimeoutException {
       throw const ArenaException(
         'The server took too long to answer. Try again.',
@@ -104,21 +105,32 @@ class ArenaClient {
     Map<String, dynamic>? body,
   ]) => _call('POST', path, body: body);
 
+  static Future<Map<String, dynamic>> _delete(String path) =>
+      _call('DELETE', path);
+
   // ------------------------------------------------------------------ status
 
   static Future<Map<String, dynamic>> status() => _get('/v1/arena/status');
+
+  static Future<Map<String, dynamic>> setUsername(String username) =>
+      _post('/v1/arena/username', {'username': username.trim()});
+
+  /// Finished rooms and played squad challenges for the Reports > Arena tab.
+  static Future<Map<String, dynamic>> history() => _get('/v1/arena/history');
 
   // ------------------------------------------------------------- live rooms
 
   static Future<Map<String, dynamic>> rooms() => _get('/v1/arena/rooms');
 
   static Future<Map<String, dynamic>> createRoom({
+    required String name,
     List<String> topics = const [],
     List<String> units = const [],
     required int questionCount,
     required int secondsPerQuestion,
     String revealMode = 'each',
   }) => _post('/v1/arena/rooms', {
+    'name': name.trim(),
     'topics': topics,
     'units': units,
     'question_count': questionCount,
@@ -152,6 +164,28 @@ class ArenaClient {
   static Future<Map<String, dynamic>> leaveRoom(String id) =>
       _post('/v1/arena/rooms/$id/leave');
 
+  /// Fresh questions and setup in the same finished room and code; players
+  /// stay in it and scores reset.
+  static Future<Map<String, dynamic>> rematchRoom(
+    String id, {
+    List<String> topics = const [],
+    List<String> units = const [],
+    required int questionCount,
+    required int secondsPerQuestion,
+    String revealMode = 'each',
+  }) => _post('/v1/arena/rooms/$id/rematch', {
+    'topics': topics,
+    'units': units,
+    'question_count': questionCount,
+    'seconds_per_question': secondsPerQuestion,
+    'reveal_mode': revealMode,
+  });
+
+  /// Every question from a finished room with the caller's answer and the
+  /// correct answer.
+  static Future<Map<String, dynamic>> roomReview(String id) =>
+      _get('/v1/arena/rooms/$id/review');
+
   // ------------------------------------------------------------------ squads
 
   static Future<Map<String, dynamic>> squads() => _get('/v1/arena/squads');
@@ -179,6 +213,33 @@ class ArenaClient {
 
   static Future<Map<String, dynamic>> leaveSquad(String id) =>
       _post('/v1/arena/squads/$id/leave');
+
+  /// Owner or app admin removes a member (the owner cannot be removed).
+  static Future<Map<String, dynamic>> removeSquadMember(
+    String squadId,
+    String userId,
+  ) => _post('/v1/arena/squads/$squadId/members/$userId/remove');
+
+  /// Squad chat, oldest to newest. Members only; [before] pages backwards.
+  static Future<Map<String, dynamic>> squadMessages(
+    String id, {
+    String? before,
+    int limit = 50,
+  }) {
+    final query = Uri(queryParameters: {'limit': '$limit', 'before': ?before})
+        .query;
+    return _get('/v1/arena/squads/$id/messages?$query');
+  }
+
+  static Future<Map<String, dynamic>> sendSquadMessage(
+    String id,
+    String body,
+  ) => _post('/v1/arena/squads/$id/messages', {'body': body.trim()});
+
+  static Future<Map<String, dynamic>> deleteSquadMessage(
+    String squadId,
+    String messageId,
+  ) => _delete('/v1/arena/squads/$squadId/messages/$messageId');
 
   static Future<Map<String, dynamic>> squadBoard(
     String id, {
@@ -208,6 +269,11 @@ class ArenaClient {
 
   static Future<Map<String, dynamic>> challenge(String id) =>
       _get('/v1/arena/challenges/$id');
+
+  /// Every question from a finished challenge with the caller's answer and
+  /// the correct answer.
+  static Future<Map<String, dynamic>> challengeReview(String id) =>
+      _get('/v1/arena/challenges/$id/review');
 
   static Future<Map<String, dynamic>> startChallenge(String id) =>
       _post('/v1/arena/challenges/$id/start');

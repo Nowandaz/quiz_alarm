@@ -9,6 +9,7 @@ import '../../services/arena_client.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_widgets.dart';
 import '../../widgets/question_image.dart';
+import 'arena_review_screen.dart';
 import 'arena_widgets.dart';
 
 class ArenaChallengePlayScreen extends StatefulWidget {
@@ -493,6 +494,18 @@ class _ArenaChallengePlayScreenState extends State<ArenaChallengePlayScreen> {
             ),
           ),
         const SizedBox(height: 16),
+        FilledButton.tonalIcon(
+          onPressed: () => Navigator.push(
+            context,
+            MaterialPageRoute<void>(
+              builder: (_) =>
+                  ArenaReviewScreen(kind: 'challenge', id: widget.challengeId),
+            ),
+          ),
+          icon: const Icon(Icons.fact_check_outlined),
+          label: const Text('Review answers'),
+        ),
+        const SizedBox(height: 8),
         FilledButton(
           onPressed: () => Navigator.pop(context),
           child: const Text('Back to squad'),

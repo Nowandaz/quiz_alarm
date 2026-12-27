@@ -51,8 +51,14 @@ void main() {
   }
 
   Future<void> fill(WidgetTester tester) async {
-    await tester.enterText(find.byType(TextField).at(0), 'me@example.com');
-    await tester.enterText(find.byType(TextField).at(1), 'secret1');
+    final fields = find.byType(TextField);
+    await tester.enterText(fields.at(0), 'me@example.com');
+    if (fields.evaluate().length >= 3) {
+      await tester.enterText(fields.at(1), 'me_learner');
+      await tester.enterText(fields.at(2), 'secret1');
+    } else {
+      await tester.enterText(fields.at(1), 'secret1');
+    }
   }
 
   /// Taps the button of the form (not the tab of the same name).
@@ -118,6 +124,7 @@ void main() {
     final data = body['data'] as Map<String, dynamic>;
     expect(data['terms_version'], '2026-11-22');
     expect(data['terms_version'], Account.termsVersion);
+    expect(data['username'], 'me_learner');
     final at = data['terms_accepted_at'] as String;
     expect(at, endsWith('Z'));
     expect(DateTime.parse(at).difference(before).inSeconds.abs(), lessThan(60));

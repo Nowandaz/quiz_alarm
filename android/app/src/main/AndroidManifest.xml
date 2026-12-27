@@ -58,6 +58,18 @@
                 <category android:name="android.intent.category.BROWSABLE"/>
                 <data android:scheme="brainwake" android:host="auth"/>
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="brainwake" android:host="room"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="brainwake" android:host="squad"/>
+            </intent-filter>
         </activity>
         <!-- "Skip this alarm" on the heads-up notification. Not exported:
              only this app's own notification can open it. -->

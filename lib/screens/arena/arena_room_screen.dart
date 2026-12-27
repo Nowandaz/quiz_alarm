@@ -6,6 +6,7 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../services/arena_client.dart';
@@ -13,6 +14,7 @@ import '../../services/arena_realtime.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_widgets.dart';
 import '../../widgets/question_image.dart';
+import 'arena_review_screen.dart';
 import 'arena_widgets.dart';
 
 class ArenaRoomScreen extends StatefulWidget {
@@ -127,6 +129,42 @@ class _ArenaRoomScreenState extends State<ArenaRoomScreen> {
     final deadline = parseArenaTime(room['question_deadline']);
     if (deadline == null) return 0;
     return deadline.difference(_serverNow()).inMilliseconds;
+  }
+
+  Future<void> _copyShareLink(String url) async {
+    await Clipboard.setData(ClipboardData(text: url));
+    if (mounted) arenaSnack(context, 'Room link copied.');
+  }
+
+  Future<void> _rematch() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _actionError = null;
+    });
+    try {
+      final status = await ArenaClient.status();
+      if (!mounted) return;
+      final setup = await showDialog<_RematchSetup>(
+        context: context,
+        builder: (_) => _RematchDialog(status: status),
+      );
+      if (setup == null || !mounted) return;
+      final raw = await ArenaClient.rematchRoom(
+        widget.roomId,
+        topics: setup.topics,
+        units: setup.units,
+        questionCount: setup.questionCount,
+        secondsPerQuestion: setup.secondsPerQuestion,
+        revealMode: setup.revealMode,
+      );
+      if (!mounted) return;
+      setState(() => _adopt(raw));
+    } catch (e) {
+      if (mounted) setState(() => _actionError = arenaError(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _start() async {
@@ -259,7 +297,11 @@ class _ArenaRoomScreenState extends State<ArenaRoomScreen> {
     final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(
-        title: Text(room == null ? 'Live room' : 'Room ${room['code']}'),
+        title: Text(
+          room == null
+              ? 'Live room'
+              : (room['name'] as String? ?? 'Room ${room['code']}'),
+        ),
         actions: [
           if (room != null)
             TextButton(
@@ -320,14 +362,26 @@ class _ArenaRoomScreenState extends State<ArenaRoomScreen> {
   List<Widget> _lobby(Map<String, dynamic> room) {
     final theme = Theme.of(context);
     final players = (_state!['players'] as List? ?? const []);
+    final activePlayers = players
+        .where((p) => (p as Map)['left'] != true)
+        .length;
     final isHost = room['is_host'] == true;
     final code = room['code'] as String? ?? '';
+    final shareUrl =
+        room['share_url'] as String? ??
+        'https://brainoclock.onrender.com/join.html?room=$code';
     return [
       GlossCard(
         child: Column(
           children: [
+            Text(
+              room['name'] as String? ?? 'Arena room',
+              style: theme.textTheme.titleLarge,
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 10),
             Text('Room code', style: theme.textTheme.labelLarge),
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
             SelectableText(
               code,
               style: theme.textTheme.displayMedium?.copyWith(
@@ -336,13 +390,39 @@ class _ArenaRoomScreenState extends State<ArenaRoomScreen> {
                 fontFamily: 'monospace',
               ),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             Text(
-              'Share this code. Friends join from Arena > Challenge.',
+              'Share this link or code. Friends join from Arena > Challenge.',
               textAlign: TextAlign.center,
               style: theme.textTheme.bodySmall,
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(12, 8, 4, 8),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surfaceContainerHighest.withValues(
+                  alpha: 0.5,
+                ),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: SelectableText(
+                      shareUrl,
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Copy link',
+                    onPressed: () => _copyShareLink(shareUrl),
+                    icon: const Icon(Icons.copy_rounded, size: 20),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
             Wrap(
               spacing: 8,
               runSpacing: 6,
@@ -363,7 +443,7 @@ class _ArenaRoomScreenState extends State<ArenaRoomScreen> {
         ),
       ),
       const SizedBox(height: 14),
-      Text('Players (${players.length})', style: theme.textTheme.titleMedium),
+      Text('Players ($activePlayers)', style: theme.textTheme.titleMedium),
       const SizedBox(height: 6),
       Card(
         child: Column(
@@ -400,13 +480,24 @@ class _ArenaRoomScreenState extends State<ArenaRoomScreen> {
         ),
       ),
       const SizedBox(height: 16),
-      if (isHost)
+      if (isHost) ...[
         PrimaryButton(
           label: _busy ? 'Starting...' : 'Start room',
           icon: Icons.play_arrow_rounded,
-          onPressed: _busy ? null : _start,
-        )
-      else
+          onPressed: _busy || activePlayers < 2 ? null : _start,
+        ),
+        if (activePlayers < 2)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              'At least 2 active players are needed to start.',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.error,
+              ),
+            ),
+          ),
+      ] else
         Center(
           child: Text(
             'Waiting for the host to start...',
@@ -544,8 +635,8 @@ class _ArenaRoomScreenState extends State<ArenaRoomScreen> {
                 ],
                 const SizedBox(height: 10),
                 Text(
-                  'The next question appears automatically when the timer '
-                  'runs out.',
+                  'The next question starts as soon as every active player '
+                  'has answered or the timer runs out.',
                   style: theme.textTheme.bodySmall,
                 ),
               ],
@@ -654,9 +745,14 @@ class _ArenaRoomScreenState extends State<ArenaRoomScreen> {
     final theme = Theme.of(context);
     final status = room['status'] as String?;
     final results = (_state!['results'] as List? ?? const []);
+    final players = (_state!['players'] as List? ?? const []);
+    final activePlayers = players
+        .where((p) => (p as Map)['left'] != true)
+        .length;
+    final isHost = room['is_host'] == true;
     final message = switch (status) {
       'cancelled' => 'The host left, so this room was cancelled.',
-      'expired' => 'This room expired before it started.',
+      'expired' => 'This room expired before it finished.',
       _ => 'Room finished',
     };
     return [
@@ -672,7 +768,9 @@ class _ArenaRoomScreenState extends State<ArenaRoomScreen> {
             ),
             const SizedBox(height: 8),
             Text(
-              status == 'finished' ? 'Final leaderboard' : message,
+              status == 'finished'
+                  ? '${room['name'] ?? 'Room'} · Final leaderboard'
+                  : message,
               style: theme.textTheme.titleLarge,
               textAlign: TextAlign.center,
             ),
@@ -721,7 +819,56 @@ class _ArenaRoomScreenState extends State<ArenaRoomScreen> {
             style: theme.textTheme.bodySmall,
           ),
         ),
-      const SizedBox(height: 16),
+      if (status == 'finished') ...[
+        const SizedBox(height: 16),
+        FilledButton.tonalIcon(
+          onPressed: () => Navigator.push(
+            context,
+            MaterialPageRoute<void>(
+              builder: (_) =>
+                  ArenaReviewScreen(kind: 'room', id: widget.roomId),
+            ),
+          ),
+          icon: const Icon(Icons.fact_check_outlined),
+          label: const Text('Review answers'),
+        ),
+      ],
+      if (status == 'finished' && isHost) ...[
+        const SizedBox(height: 10),
+        PrimaryButton(
+          label: _busy ? 'Starting rematch...' : 'Rematch in this room',
+          icon: Icons.replay_rounded,
+          onPressed: _busy || activePlayers < 2 ? null : _rematch,
+        ),
+        if (activePlayers < 2)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              'At least 2 active players are needed for a rematch.',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.error,
+              ),
+            ),
+          )
+        else
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              'Same room and code, same players, fresh questions and setup.',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodySmall,
+            ),
+          ),
+      ] else if (status == 'finished') ...[
+        const SizedBox(height: 8),
+        Text(
+          'The host can start a rematch in this room.',
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodySmall,
+        ),
+      ],
+      const SizedBox(height: 12),
       Row(
         children: [
           Expanded(
@@ -740,6 +887,163 @@ class _ArenaRoomScreenState extends State<ArenaRoomScreen> {
         ],
       ),
     ];
+  }
+}
+
+class _RematchSetup {
+  final List<String> topics;
+  final List<String> units;
+  final int questionCount;
+  final int secondsPerQuestion;
+  final String revealMode;
+  const _RematchSetup({
+    required this.topics,
+    required this.units,
+    required this.questionCount,
+    required this.secondsPerQuestion,
+    required this.revealMode,
+  });
+}
+
+class _RematchDialog extends StatefulWidget {
+  final Map<String, dynamic> status;
+  const _RematchDialog({required this.status});
+
+  @override
+  State<_RematchDialog> createState() => _RematchDialogState();
+}
+
+class _RematchDialogState extends State<_RematchDialog> {
+  ArenaTopicChoice? _choice;
+  late int _count;
+  late int _seconds;
+  String _reveal = 'each';
+  String? _error;
+
+  int get _maxQ => (widget.status['max_questions'] as num? ?? 20).toInt();
+  int get _minS => (widget.status['min_seconds'] as num? ?? 5).toInt();
+  int get _maxS => (widget.status['max_seconds'] as num? ?? 120).toInt();
+
+  @override
+  void initState() {
+    super.initState();
+    _count = _maxQ >= 5 ? 5 : _maxQ;
+    _seconds = _minS <= 30 && 30 <= _maxS ? 30 : _minS;
+  }
+
+  Future<void> _pickTopics() async {
+    final picked = await showArenaTopicPicker(context, title: 'Rematch topics');
+    if (picked != null && mounted) {
+      setState(() {
+        _choice = picked;
+        _error = null;
+      });
+    }
+  }
+
+  void _submit() {
+    final choice = _choice;
+    if (choice == null || (choice.topics.isEmpty && choice.units.isEmpty)) {
+      setState(() => _error = 'Choose at least one topic or unit.');
+      return;
+    }
+    Navigator.pop(
+      context,
+      _RematchSetup(
+        topics: choice.topics,
+        units: choice.units,
+        questionCount: _count,
+        secondsPerQuestion: _seconds,
+        revealMode: _reveal,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final choice = _choice;
+    final selectedCount = choice == null ? 0 : choice.topics.length;
+    return AlertDialog(
+      title: const Text('Set up the rematch'),
+      content: SizedBox(
+        width: 440,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              OutlinedButton.icon(
+                onPressed: _pickTopics,
+                icon: const Icon(Icons.topic_outlined),
+                label: Text(
+                  selectedCount == 0
+                      ? 'Choose topics or units'
+                      : 'Selected $selectedCount topic'
+                            '${selectedCount == 1 ? '' : 's'}',
+                ),
+              ),
+              Text(
+                'Same room, code and players with fresh questions.',
+                style: theme.textTheme.bodySmall,
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'Questions: $_count (max $_maxQ)',
+                style: theme.textTheme.labelLarge,
+              ),
+              Slider(
+                value: _count.clamp(1, _maxQ).toDouble(),
+                min: 1,
+                max: _maxQ.toDouble(),
+                divisions: _maxQ > 1 ? _maxQ - 1 : null,
+                label: '$_count',
+                onChanged: (v) => setState(() => _count = v.round()),
+              ),
+              Text(
+                'Seconds per question: $_seconds',
+                style: theme.textTheme.labelLarge,
+              ),
+              Slider(
+                value: _seconds.clamp(_minS, _maxS).toDouble(),
+                min: _minS.toDouble(),
+                max: _maxS.toDouble(),
+                divisions: _maxS > _minS ? _maxS - _minS : null,
+                label: '${_seconds}s',
+                onChanged: (v) => setState(() => _seconds = v.round()),
+              ),
+              const SizedBox(height: 6),
+              Text('Answers reveal', style: theme.textTheme.labelLarge),
+              const SizedBox(height: 6),
+              SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(value: 'each', label: Text('After each')),
+                  ButtonSegment(value: 'end', label: Text('At the end')),
+                ],
+                selected: {_reveal},
+                onSelectionChanged: (v) => setState(() => _reveal = v.first),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  _error!,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.error,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(onPressed: _submit, child: const Text('Start rematch')),
+      ],
+    );
   }
 }
 

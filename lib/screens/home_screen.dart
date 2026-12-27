@@ -1,4 +1,4 @@
-/// The app shell: header, the three tabs (Alarms, Banks, Reports) in a
+/// The app shell: header, the four tabs (Alarms, Banks, Arena, Reports) in a
 /// floating navigation bar that hides while scrolling down, and the hook
 /// that opens the quiz when an alarm rings.
 library;
@@ -27,10 +27,13 @@ import 'alarm_ring_screen.dart';
 import 'dare_sheet.dart';
 import 'messages_screen.dart';
 import 'settings_screen.dart';
+import '../services/arena_client.dart';
+import 'arena/arena_room_screen.dart';
+import 'arena/arena_squads_view.dart';
 import 'tabs/alarm_tab.dart';
 import 'tabs/question_bank_tab.dart';
-import 'tabs/reports_tab.dart';
 import 'tabs/arena_tab.dart';
+import 'tabs/reports_tab.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -53,14 +56,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   final List<Widget> _tabs = const [
     AlarmTab(),
     QuestionBankTab(),
-    ReportsTab(),
     ArenaTab(),
+    ReportsTab(),
   ];
   static const List<String> _titles = [
     'Brain O\' Clock',
     'Question banks',
-    'Reports',
     'Arena',
+    'Reports',
   ];
 
   @override
@@ -83,6 +86,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         onAuthLink: (link) async {
           Account.instance.oauthError.value = await Account.instance
               .completeOAuth(Uri.parse(link));
+        },
+        onArenaLink: (link) async {
+          await _openArenaLink(link);
         },
         onSkipAlarm: (id, ringAt) async {
           final done = await provider.skipNext(id, ringAt: ringAt);
@@ -217,8 +223,76 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _onAccount() async {
     if (Account.instance.isSignedIn) {
       await GuestMode.clear();
+      await _handlePendingArenaLink();
     } else {
       await _requireAccount();
+    }
+  }
+
+  String? _pendingArenaLink;
+
+  /// brainwake://room/<code> or brainwake://squad/<code> from the share
+  /// landing page. Signs in first when needed, then joins and opens it.
+  Future<void> _openArenaLink(String link) async {
+    _pendingArenaLink = link;
+    if (!Account.instance.isSignedIn) {
+      await _requireAccount();
+    }
+    await _handlePendingArenaLink();
+  }
+
+  Future<void> _handlePendingArenaLink() async {
+    final link = _pendingArenaLink;
+    if (link == null || !mounted || !Account.instance.isSignedIn) return;
+    _pendingArenaLink = null;
+    final uri = Uri.tryParse(link);
+    if (uri == null || uri.scheme != 'brainwake') return;
+    final kind = uri.host;
+    if (kind != 'room' && kind != 'squad') return;
+    final raw = uri.pathSegments.isEmpty ? '' : uri.pathSegments.first;
+    final code = raw.trim().toUpperCase();
+    if (!RegExp(r'^[A-Z0-9]{4,12}$').hasMatch(code)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('That Arena link is not complete.')),
+      );
+      return;
+    }
+    try {
+      if (kind == 'room') {
+        final state = await ArenaClient.joinRoom(code);
+        if (!mounted) return;
+        final room = state['room'];
+        final id = room is Map ? room['id'] as String? : null;
+        if (id == null) return;
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => ArenaRoomScreen(roomId: id, initial: state),
+          ),
+        );
+      } else {
+        final detail = await ArenaClient.joinSquad(code);
+        if (!mounted) return;
+        final squad = detail['squad'];
+        final id = squad is Map ? squad['id'] as String? : null;
+        if (id == null) return;
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => ArenaSquadDetailScreen(
+              squadId: id,
+              initial: Map<String, dynamic>.from(detail),
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            e is ArenaException ? e.message : 'Could not open that Arena link.',
+          ),
+        ),
+      );
     }
   }
 
@@ -381,7 +455,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             'and which are still to do.',
       ),
       CoachStep(
-        before: () => _goToTab(2),
+        before: () => _goToTab(3),
         target: TourKeys.navReports,
         title: 'Reports',
         body: 'Your progress is tracked here automatically.',
@@ -560,14 +634,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   icon: const Icon(Icons.auto_stories_rounded),
                   label: 'Banks',
                 ),
+                const NavigationDestination(
+                  icon: Icon(Icons.emoji_events_rounded),
+                  label: 'Arena',
+                ),
                 NavigationDestination(
                   key: TourKeys.navReports,
                   icon: const Icon(Icons.insights_rounded),
                   label: 'Reports',
-                ),
-                const NavigationDestination(
-                  icon: Icon(Icons.emoji_events_rounded),
-                  label: 'Arena',
                 ),
               ],
             ),

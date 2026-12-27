@@ -14,7 +14,13 @@ import android.os.Bundle
 class AuthRedirectActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        MainActivity.pendingAuthLink = intent?.data?.toString()
+        val data = intent?.data
+        val link = data?.toString()
+        if (data?.host == "room" || data?.host == "squad") {
+            MainActivity.pendingArenaLink = link
+        } else {
+            MainActivity.pendingAuthLink = link
+        }
         val launch = packageManager.getLaunchIntentForPackage(packageName)
         if (launch != null) {
             launch.addFlags(

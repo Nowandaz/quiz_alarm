@@ -4,9 +4,11 @@
 library;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
-import '../../data/question_repository.dart';
 import '../../services/arena_client.dart';
+import '../../services/bank_provider.dart';
+import '../../widgets/topic_picker.dart';
 
 String arenaTime(int ms) {
   if (ms <= 0) return '0s';
@@ -51,107 +53,85 @@ class ArenaTopicChoice {
   const ArenaTopicChoice(this.topics, this.units);
 }
 
-/// Picks topics and/or whole units from the bank's outline. Returns null
-/// when cancelled. Only ids and names are read from the local bank.
+/// Picks topics from the bank's outline (metadata only - never Arena
+/// questions) using the same searchable tree as Practice. Returns null
+/// when cancelled. [allowUnits] is kept for callers that can only use
+/// topics; whole units are selected by ticking their topics.
 Future<ArenaTopicChoice?> showArenaTopicPicker(
   BuildContext context, {
   String title = 'Choose topics',
   bool allowUnits = true,
-}) async {
-  final topics = await QuestionRepository.getTopics();
-  final units = await QuestionRepository.getUnits();
-  if (!context.mounted) return null;
-  final unitName = {for (final u in units) u.id: u.name};
-  final selectedTopics = <String>{};
-  final selectedUnits = <String>{};
-  return showDialog<ArenaTopicChoice>(
+}) {
+  var current = <String>{};
+  return showModalBottomSheet<ArenaTopicChoice>(
     context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
     builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setDialogState) {
-        final activeUnits = unitName.keys
-            .where((id) => topics.any((t) => t.unitId == id))
-            .toList();
-        return AlertDialog(
-          title: Text(title),
-          content: SizedBox(
-            width: 420,
-            child: SingleChildScrollView(
+      builder: (ctx, setSheetState) {
+        Widget picker = TopicPicker(
+          selected: current,
+          onChanged: (s) => setSheetState(() => current = {...s}),
+        );
+        // Widget tests and isolated sheets may not have the app's bank
+        // provider above them yet.
+        var hasBank = true;
+        try {
+          ctx.read<BankProvider>();
+        } catch (_) {
+          hasBank = false;
+        }
+        if (!hasBank) {
+          picker = ChangeNotifierProvider(
+            create: (_) => BankProvider(),
+            child: picker,
+          );
+        }
+        return SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.of(ctx).size.height * 0.85,
+            ),
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                16,
+                0,
+                16,
+                16 + MediaQuery.viewInsetsOf(ctx).bottom,
+              ),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (allowUnits && activeUnits.isNotEmpty) ...[
-                    Text(
-                      'Whole units',
-                      style: Theme.of(ctx).textTheme.labelLarge,
-                    ),
-                    const SizedBox(height: 4),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      children: [
-                        for (final u in activeUnits)
-                          FilterChip(
-                            label: Text(unitName[u] ?? u),
-                            selected: selectedUnits.contains(u),
-                            onSelected: (on) => setDialogState(() {
-                              if (on) {
-                                selectedUnits.add(u);
-                              } else {
-                                selectedUnits.remove(u);
-                              }
-                            }),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  Text('Topics', style: Theme.of(ctx).textTheme.labelLarge),
+                  Text(title, style: Theme.of(ctx).textTheme.titleLarge),
                   const SizedBox(height: 4),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
-                    children: [
-                      for (final t in topics)
-                        FilterChip(
-                          label: Text(t.name),
-                          selected:
-                              selectedTopics.contains(t.id) ||
-                              selectedUnits.contains(t.unitId),
-                          onSelected: selectedUnits.contains(t.unitId)
-                              ? null
-                              : (on) => setDialogState(() {
-                                  if (on) {
-                                    selectedTopics.add(t.id);
-                                  } else {
-                                    selectedTopics.remove(t.id);
-                                  }
-                                }),
-                        ),
-                    ],
+                  Text(
+                    current.isEmpty
+                        ? 'Search and tick at least one topic or unit.'
+                        : '${current.length} topic'
+                              '${current.length == 1 ? '' : 's'} selected',
+                    style: Theme.of(ctx).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 8),
+                  Flexible(child: SingleChildScrollView(child: picker)),
+                  const SizedBox(height: 8),
+                  FilledButton(
+                    onPressed: current.isEmpty
+                        ? null
+                        : () => Navigator.pop(
+                            ctx,
+                            ArenaTopicChoice(current.toList(), const []),
+                          ),
+                    child: Text(
+                      current.isEmpty
+                          ? 'Pick at least one topic'
+                          : 'Use selection',
+                    ),
                   ),
                 ],
               ),
             ),
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: selectedTopics.isEmpty && selectedUnits.isEmpty
-                  ? null
-                  : () => Navigator.pop(
-                      ctx,
-                      ArenaTopicChoice(
-                        selectedTopics.toList(),
-                        selectedUnits.toList(),
-                      ),
-                    ),
-              child: const Text('Use selection'),
-            ),
-          ],
         );
       },
     ),

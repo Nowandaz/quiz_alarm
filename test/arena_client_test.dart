@@ -26,8 +26,11 @@ void main() {
     });
 
     await ArenaClient.status();
+    await ArenaClient.setUsername(' Ada_1 ');
+    await ArenaClient.history();
     await ArenaClient.rooms();
     await ArenaClient.createRoom(
+      name: ' Physiology finals ',
       topics: ['t1'],
       units: ['u1'],
       questionCount: 4,
@@ -44,6 +47,13 @@ void main() {
       answer: 'Adrenaline',
       clientAnswerId: 'ans-1',
     );
+    await ArenaClient.rematchRoom(
+      'r1',
+      topics: ['t2'],
+      questionCount: 3,
+      secondsPerQuestion: 20,
+    );
+    await ArenaClient.roomReview('r1');
     await ArenaClient.leaveRoom('r1');
     await ArenaClient.squads();
     await ArenaClient.createSquad(
@@ -54,6 +64,10 @@ void main() {
     await ArenaClient.squad('s1');
     await ArenaClient.updateSquad('s1', name: 'Renamed');
     await ArenaClient.leaveSquad('s1');
+    await ArenaClient.removeSquadMember('s1', 'u2');
+    await ArenaClient.squadMessages('s1');
+    await ArenaClient.sendSquadMessage('s1', '  hello squad  ');
+    await ArenaClient.deleteSquadMessage('s1', 'm1');
     await ArenaClient.squadBoard('s1', period: 'month');
     await ArenaClient.squadChallenges('s1');
     await ArenaClient.proposeChallenge(
@@ -72,6 +86,7 @@ void main() {
       answer: '42',
       clientAnswerId: 'ans-2',
     );
+    await ArenaClient.challengeReview('c1');
     await ArenaClient.notices();
     await ArenaClient.readNotices();
     await ArenaClient.readNotices(ids: ['n1']);
@@ -93,10 +108,12 @@ void main() {
     ];
     expect(calls, [
       'GET /v1/arena/status ',
+      'POST /v1/arena/username {"username":"Ada_1"}',
+      'GET /v1/arena/history ',
       'GET /v1/arena/rooms ',
       'POST /v1/arena/rooms '
-          '{"topics":["t1"],"units":["u1"],"question_count":4,'
-          '"seconds_per_question":30,"reveal_mode":"end"}',
+          '{"name":"Physiology finals","topics":["t1"],"units":["u1"],'
+          '"question_count":4,"seconds_per_question":30,"reveal_mode":"end"}',
       'POST /v1/arena/rooms/join {"code":"AB12CD"}',
       'GET /v1/arena/rooms/r1 ',
       'GET /v1/arena/rooms/r1/question ',
@@ -104,6 +121,10 @@ void main() {
       'POST /v1/arena/rooms/r1/answer '
           '{"question_id":"q1","answer":"Adrenaline",'
           '"client_answer_id":"ans-1"}',
+      'POST /v1/arena/rooms/r1/rematch '
+          '{"topics":["t2"],"units":[],"question_count":3,'
+          '"seconds_per_question":20,"reveal_mode":"each"}',
+      'GET /v1/arena/rooms/r1/review ',
       'POST /v1/arena/rooms/r1/leave {}',
       'GET /v1/arena/squads ',
       'POST /v1/arena/squads '
@@ -112,6 +133,10 @@ void main() {
       'GET /v1/arena/squads/s1 ',
       'POST /v1/arena/squads/s1/update {"name":"Renamed"}',
       'POST /v1/arena/squads/s1/leave {}',
+      'POST /v1/arena/squads/s1/members/u2/remove {}',
+      'GET /v1/arena/squads/s1/messages?limit=50 ',
+      'POST /v1/arena/squads/s1/messages {"body":"hello squad"}',
+      'DELETE /v1/arena/squads/s1/messages/m1 ',
       'GET /v1/arena/squads/s1/board?period=month ',
       'GET /v1/arena/squads/s1/challenges ',
       'POST /v1/arena/squads/s1/challenges '
@@ -123,6 +148,7 @@ void main() {
       'GET /v1/arena/challenges/c1/question ',
       'POST /v1/arena/challenges/c1/answer '
           '{"question_id":"q2","answer":"42","client_answer_id":"ans-2"}',
+      'GET /v1/arena/challenges/c1/review ',
       'GET /v1/arena/notices ',
       'POST /v1/arena/notices/read {}',
       'POST /v1/arena/notices/read {"ids":["n1"]}',

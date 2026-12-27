@@ -248,9 +248,11 @@ class Account extends ChangeNotifier {
   Future<SignUpResult> signUp(
     String email,
     String password, {
+    String? username,
     DateTime? now,
   }) async {
     try {
+      final cleanUsername = username?.trim();
       final res = await _post(
         // The confirmation link opens this app, already signed in.
         '/signup?redirect_to=${Uri.encodeQueryComponent(oauthRedirect)}',
@@ -262,6 +264,8 @@ class Account extends ChangeNotifier {
                 .toUtc()
                 .toIso8601String(),
             'terms_version': termsVersion,
+            if (cleanUsername != null && cleanUsername.isNotEmpty)
+              'username': cleanUsername,
           },
         },
       );

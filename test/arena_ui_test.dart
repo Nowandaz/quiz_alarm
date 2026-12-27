@@ -12,7 +12,9 @@ import 'package:quiz_alarm/data/question_repository.dart';
 import 'package:quiz_alarm/screens/arena/arena_challenge_play_screen.dart';
 import 'package:quiz_alarm/screens/arena/arena_notices_screen.dart';
 import 'package:quiz_alarm/screens/arena/arena_room_screen.dart';
+import 'package:quiz_alarm/screens/arena/arena_squads_view.dart';
 import 'package:quiz_alarm/screens/tabs/arena_tab.dart';
+import 'package:quiz_alarm/screens/tabs/reports_tab.dart';
 import 'package:quiz_alarm/services/arena_client.dart';
 import 'package:quiz_alarm/services/arena_realtime.dart';
 
@@ -42,8 +44,13 @@ Future<void> show(WidgetTester tester, Widget child) async {
 
 String nowIso() => DateTime.now().toUtc().toIso8601String();
 
-Map<String, dynamic> status({bool canHost = false, bool premium = false}) => {
+Map<String, dynamic> status({
+  bool canHost = false,
+  bool premium = false,
+  String? username = 'tester',
+}) => {
   'can_host': canHost,
+  'username': username,
   'premium_questions': premium,
   'room_max_players': 10,
   'max_live_rooms': 15,
@@ -70,6 +77,8 @@ Map<String, dynamic> roomState({
   'room': {
     'id': 'r1',
     'code': 'ACDF34',
+    'name': 'Physiology finals',
+    'share_url': 'https://brainoclock.onrender.com/join.html?room=ACDF34',
     'host_id': 'host',
     'host_name': 'Host One',
     'status': status,
@@ -245,6 +254,12 @@ void main() {
 
     await show(tester, const ArenaRoomScreen(roomId: 'r1', initial: null));
     // The room state arrives from GET /rooms/r1.
+    expect(find.text('ACDF34'), findsOneWidget);
+    expect(
+      find.text('https://brainoclock.onrender.com/join.html?room=ACDF34'),
+      findsOneWidget,
+    );
+    expect(find.text('Physiology finals'), findsWidgets);
     expect(find.text('Start room'), findsOneWidget);
     await tester.tap(find.text('Start room'));
     await settle(tester);
@@ -259,8 +274,8 @@ void main() {
     expect(find.textContaining('+1417 pts'), findsOneWidget);
     expect(
       find.text(
-        'The next question appears automatically when the timer '
-        'runs out.',
+        'The next question starts as soon as every active player '
+        'has answered or the timer runs out.',
       ),
       findsOneWidget,
     );
@@ -368,8 +383,10 @@ void main() {
       'invite_code': 'INV123',
       'ranking_stats': ['correct_answers', 'accuracy'],
       'is_owner': true,
+      'is_admin': false,
       'your_role': 'owner',
       'member_count': 2,
+      'share_url': 'https://brainoclock.onrender.com/join.html?squad=INV123',
       'created_at': nowIso(),
       'updated_at': nowIso(),
     };
@@ -461,6 +478,23 @@ void main() {
           'pending': [proposal],
         });
       }
+      if (path == '/v1/arena/squads/s1/messages' && req.method == 'GET') {
+        return ok({
+          'squad_id': 's1',
+          'messages': [
+            {
+              'id': 'm1',
+              'squad_id': 's1',
+              'user_id': 'guest',
+              'display_name': 'Free Two',
+              'is_you': false,
+              'body': 'Good luck in the next challenge!',
+              'created_at': nowIso(),
+              'can_delete': true,
+            },
+          ],
+        });
+      }
       if (path == '/v1/arena/squads/s1/board') {
         return ok({
           'squad_id': 's1',
@@ -519,16 +553,23 @@ void main() {
     );
     await settle(tester);
 
+    // Members is the first tab: share link, invite code and member removal.
     expect(find.text('Invite code: '), findsOneWidget);
     expect(find.text('INV123'), findsOneWidget);
+    expect(
+      find.text('https://brainoclock.onrender.com/join.html?squad=INV123'),
+      findsOneWidget,
+    );
+    expect(find.text('Members (2)'), findsOneWidget);
+    expect(find.text('Free Two'), findsOneWidget);
+
+    // Challenges holds proposals and the posting action.
+    await tester.tap(find.text('Challenges'));
+    await settle(tester);
+    expect(find.text('Post a challenge'), findsOneWidget);
     expect(find.text('Proposals to approve (1)'), findsOneWidget);
     expect(find.textContaining('Renal physiology'), findsOneWidget);
     expect(find.textContaining('Cardiology'), findsOneWidget);
-    expect(
-      find.textContaining('Correct answers: 12 · Accuracy: 80.0%'),
-      findsOneWidget,
-    );
-    expect(find.text('Free Two'), findsNWidgets(2));
 
     await tester.ensureVisible(find.text('Approve'));
     await tester.tap(find.text('Approve'));
@@ -536,6 +577,21 @@ void main() {
     expect(decided, [
       {'approve': true},
     ]);
+
+    // Leaderboard no longer promises an average-time description.
+    await tester.tap(find.text('Leaderboard'));
+    await settle(tester);
+    expect(
+      find.textContaining('Correct answers: 12 · Accuracy: 80.0%'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('average time'), findsNothing);
+
+    // Chat is a member-only tab with messages and deletion for the owner.
+    await tester.tap(find.text('Chat'));
+    await settle(tester);
+    expect(find.text('Good luck in the next challenge!'), findsOneWidget);
+    expect(find.byTooltip('Delete message'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 11));
@@ -660,6 +716,35 @@ void main() {
           ],
         });
       }
+      if (path == '/v1/arena/challenges/c1/review') {
+        return ok({
+          'challenge': {
+            'id': 'c1',
+            'question_count': 1,
+            'topics': [
+              {'id': 't1', 'name': 'Cardiology'},
+            ],
+          },
+          'play': {'score': 1000, 'correct_count': 1},
+          'questions': [
+            {
+              'position': 1,
+              'type': 'mcq',
+              'text': 'Which drug blocks beta-1?',
+              'options': ['Atenolol', 'Atropine'],
+              'image_path': '',
+              'your_answer': {
+                'answer': 'Atenolol',
+                'correct': true,
+                'points': 1000,
+                'elapsed_ms': 2500,
+              },
+              'correct_answer': 'Atenolol',
+              'explanation': 'Beta-1 blocker.',
+            },
+          ],
+        });
+      }
       return http.Response('unexpected $path', 500);
     });
 
@@ -680,6 +765,12 @@ void main() {
     expect(find.text('You placed #1'), findsOneWidget);
     expect(find.textContaining('Me (you)'), findsOneWidget);
     expect(find.text('Back to squad'), findsOneWidget);
+    expect(find.text('Review answers'), findsOneWidget);
+
+    await tester.tap(find.text('Review answers'));
+    await settle(tester);
+    expect(find.text('Beta-1 blocker.'), findsOneWidget);
+    expect(find.text('Correct answer'), findsOneWidget);
   });
 
   testWidgets('notices mark read and blocked players can be unblocked', (
@@ -745,5 +836,390 @@ void main() {
     expect(blocks, ['u9']);
     expect(find.text('Troll'), findsNothing);
     expect(find.textContaining('You have not blocked anyone'), findsOneWidget);
+  });
+
+  testWidgets('finished room shares its link and reviews every answer', (
+    tester,
+  ) async {
+    final finished = roomState(
+      isHost: true,
+      status: 'finished',
+      currentIndex: 2,
+      results: [
+        {
+          'rank': 1,
+          'user_id': 'host',
+          'display_name': 'Host One',
+          'is_you': true,
+          'score': 1417,
+          'correct_count': 1,
+          'answered_count': 2,
+          'total_time_ms': 5000,
+        },
+        {
+          'rank': 2,
+          'user_id': 'guest',
+          'display_name': 'Free Two',
+          'is_you': false,
+          'score': 0,
+          'correct_count': 0,
+          'answered_count': 2,
+          'total_time_ms': 0,
+        },
+      ],
+    );
+    var reviewCalls = 0;
+    ArenaClient.httpClient = MockClient((req) async {
+      final path = apiPath(req);
+      if (path == '/v1/arena/rooms/r1' && req.method == 'GET') {
+        return ok(finished);
+      }
+      if (path == '/v1/arena/rooms/r1/review') {
+        reviewCalls++;
+        return ok({
+          'room': finished['room'],
+          'questions': [
+            {
+              'position': 1,
+              'type': 'saq',
+              'text': 'Which hormone raises blood glucose?',
+              'options': <String>[],
+              'image_path': '',
+              'your_answer': {
+                'answer': 'Insulin',
+                'correct': false,
+                'points': 0,
+                'elapsed_ms': 4200,
+              },
+              'correct_answer': 'Glucagon',
+              'explanation': 'Alpha cells release glucagon.',
+            },
+          ],
+        });
+      }
+      return http.Response('unexpected ${req.method} $path', 500);
+    });
+
+    await show(tester, ArenaRoomScreen(roomId: 'r1', initial: finished));
+    expect(find.text('Physiology finals · Final leaderboard'), findsOneWidget);
+    expect(find.text('Review answers'), findsOneWidget);
+    expect(find.text('Rematch in this room'), findsOneWidget);
+
+    await tester.tap(find.text('Review answers'));
+    await settle(tester);
+    expect(reviewCalls, 1);
+    expect(find.text('Which hormone raises blood glucose?'), findsOneWidget);
+    expect(find.text('Insulin'), findsOneWidget);
+    expect(find.text('Glucagon'), findsOneWidget);
+    expect(find.text('Not quite'), findsOneWidget);
+    expect(find.text('Alpha cells release glucagon.'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets('squad admins remove members and chat sends and deletes', (
+    tester,
+  ) async {
+    final calls = <String>[];
+    final messages = <Map<String, dynamic>>[];
+    var detail = <String, dynamic>{
+      'squad': {
+        'id': 's1',
+        'name': 'Study crew',
+        'owner_id': 'host',
+        'owner_name': 'Host One',
+        'invite_code': 'INV123',
+        'ranking_stats': ['correct_answers'],
+        'is_owner': false,
+        'is_admin': true,
+        'your_role': 'member',
+        'member_count': 3,
+        'share_url': 'https://brainoclock.onrender.com/join.html?squad=INV123',
+        'created_at': nowIso(),
+        'updated_at': nowIso(),
+      },
+      'members': [
+        {
+          'user_id': 'host',
+          'display_name': 'Host One',
+          'role': 'owner',
+          'joined_at': nowIso(),
+          'is_you': false,
+        },
+        {
+          'user_id': 'admin',
+          'display_name': 'App Admin',
+          'role': 'member',
+          'joined_at': nowIso(),
+          'is_you': true,
+        },
+        {
+          'user_id': 'guest',
+          'display_name': 'Guest Three',
+          'role': 'member',
+          'joined_at': nowIso(),
+          'is_you': false,
+        },
+      ],
+      'pending_proposals': <dynamic>[],
+      'my_pending': <dynamic>[],
+      'open_challenges': 0,
+      'unread_notices': 0,
+    };
+    ArenaClient.httpClient = MockClient((req) async {
+      final path = apiPath(req);
+      calls.add('${req.method} $path');
+      if (path == '/v1/arena/status') return ok(status());
+      if (path == '/v1/arena/squads/s1' && req.method == 'GET') {
+        return ok(detail);
+      }
+      if (path == '/v1/arena/squads/s1/challenges') {
+        return ok({
+          'squad_id': 's1',
+          'is_owner': false,
+          'open': <dynamic>[],
+          'pending': <dynamic>[],
+        });
+      }
+      if (path == '/v1/arena/squads/s1/board') {
+        return ok({
+          'squad_id': 's1',
+          'period': 'week',
+          'ranking_stats': ['correct_answers'],
+          'min_answers': 10,
+          'rows': <dynamic>[],
+        });
+      }
+      if (path == '/v1/arena/squads/s1/messages' && req.method == 'GET') {
+        return ok({'squad_id': 's1', 'messages': messages});
+      }
+      if (path == '/v1/arena/squads/s1/messages' && req.method == 'POST') {
+        final body = decodeBody(req);
+        messages.add({
+          'id': 'm1',
+          'squad_id': 's1',
+          'user_id': 'admin',
+          'display_name': 'App Admin',
+          'is_you': true,
+          'body': body['body'],
+          'created_at': nowIso(),
+          'can_delete': true,
+        });
+        return ok({'message': messages.last});
+      }
+      if (path == '/v1/arena/squads/s1/messages/m1' && req.method == 'DELETE') {
+        messages.removeWhere((m) => m['id'] == 'm1');
+        return ok({'deleted': true, 'message_id': 'm1'});
+      }
+      if (path == '/v1/arena/squads/s1/members/guest/remove') {
+        detail = {
+          ...detail,
+          'members': (detail['members'] as List)
+              .where((m) => (m as Map)['user_id'] != 'guest')
+              .toList(),
+        };
+        return ok({'removed': true, 'user_id': 'guest'});
+      }
+      return http.Response('unexpected ${req.method} $path', 500);
+    });
+
+    await show(tester, ArenaSquadDetailScreen(squadId: 's1', initial: detail));
+    expect(find.text('Members (3)'), findsOneWidget);
+    expect(find.text('App admin'), findsOneWidget);
+
+    final guestOptions = find.descendant(
+      of: find.ancestor(
+        of: find.text('Guest Three'),
+        matching: find.byType(ListTile),
+      ),
+      matching: find.byType(PopupMenuButton<String>),
+    );
+    expect(guestOptions, findsOneWidget);
+    await tester.tap(guestOptions);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove from squad'));
+    await tester.pumpAndSettle();
+    expect(find.text('Remove Guest Three?'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
+    await settle(tester);
+    expect(calls, contains('POST /v1/arena/squads/s1/members/guest/remove'));
+    expect(find.text('Guest Three'), findsNothing);
+    expect(find.text('Members (2)'), findsOneWidget);
+    // Clear the removal notice so it does not cover the chat composer.
+    ScaffoldMessenger.of(tester.element(find.byType(ArenaSquadDetailScreen)))
+        .hideCurrentSnackBar();
+    await tester.pumpAndSettle();
+    expect(find.byType(SnackBar), findsNothing);
+
+    await tester.tap(find.text('Chat'));
+    await tester.pumpAndSettle();
+    expect(find.text('No messages yet'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'hello squad');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Send message'));
+    await settle(tester);
+    expect(calls, contains('POST /v1/arena/squads/s1/messages'));
+    expect(find.text('hello squad'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.delete_outline_rounded));
+    await settle(tester);
+    expect(calls, contains('DELETE /v1/arena/squads/s1/messages/m1'));
+    expect(find.text('hello squad'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 11));
+  });
+
+  testWidgets('Reports Arena history lists games and opens reviews', (
+    tester,
+  ) async {
+    ArenaClient.httpClient = MockClient((req) async {
+      final path = apiPath(req);
+      if (path == '/v1/arena/history') {
+        return ok({
+          'rooms': [
+            {
+              'id': 'r1',
+              'code': 'ACDF34',
+              'name': 'Physiology finals',
+              'host_name': 'Host One',
+              'status': 'finished',
+              'your_score': 1417,
+              'your_correct': 1,
+              'your_answered': 2,
+              'can_review': true,
+              'finished_at': nowIso(),
+            },
+          ],
+          'challenges': [
+            {
+              'challenge_id': 'c1',
+              'squad_id': 's1',
+              'squad_name': 'Study crew',
+              'question_count': 2,
+              'score': 1000,
+              'correct_count': 1,
+              'answered_count': 2,
+              'status': 'finished',
+              'challenge_status': 'open',
+              'can_review': true,
+              'finished_at': nowIso(),
+            },
+          ],
+        });
+      }
+      if (path == '/v1/arena/rooms/r1/review') {
+        return ok({
+          'room': {
+            'name': 'Physiology finals',
+            'code': 'ACDF34',
+            'question_count': 2,
+            'host_name': 'Host One',
+          },
+          'questions': [
+            {
+              'position': 1,
+              'type': 'saq',
+              'text': 'Room review question',
+              'options': <String>[],
+              'image_path': '',
+              'your_answer': {
+                'answer': 'A',
+                'correct': true,
+                'points': 100,
+                'elapsed_ms': 1000,
+              },
+              'correct_answer': 'A',
+              'explanation': '',
+            },
+          ],
+        });
+      }
+      if (path == '/v1/arena/challenges/c1/review') {
+        return ok({
+          'challenge': {
+            'id': 'c1',
+            'question_count': 2,
+            'topics': [
+              {'id': 't1', 'name': 'Cardiology'},
+            ],
+          },
+          'play': {'score': 1000, 'correct_count': 1},
+          'questions': [
+            {
+              'position': 1,
+              'type': 'saq',
+              'text': 'Challenge review question',
+              'options': <String>[],
+              'image_path': '',
+              'your_answer': {
+                'answer': 'B',
+                'correct': false,
+                'points': 0,
+                'elapsed_ms': 1500,
+              },
+              'correct_answer': 'C',
+              'explanation': 'Because.',
+            },
+          ],
+        });
+      }
+      return http.Response('unexpected ${req.method} $path', 500);
+    });
+
+    await show(tester, const ArenaHistoryView());
+    expect(find.text('Physiology finals'), findsOneWidget);
+    expect(find.text('Study crew'), findsOneWidget);
+    expect(find.textContaining('1/2 correct · 1417 pts'), findsOneWidget);
+
+    await tester.tap(find.text('Physiology finals'));
+    await settle(tester);
+    expect(find.text('Room review question'), findsOneWidget);
+    expect(find.text('Correct answer'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Study crew'));
+    await settle(tester);
+    expect(find.text('Challenge review question'), findsOneWidget);
+    expect(find.text('Because.'), findsOneWidget);
+  });
+
+  testWidgets('existing accounts choose a username on first Arena entry', (
+    tester,
+  ) async {
+    final bodies = <Map<String, dynamic>>[];
+    ArenaClient.httpClient = MockClient((req) async {
+      final path = apiPath(req);
+      if (path == '/v1/arena/status') return ok(status(username: null));
+      if (path == '/v1/arena/rooms') return ok({'rooms': <dynamic>[]});
+      if (path == '/v1/arena/squads') return ok({'squads': <dynamic>[]});
+      if (path == '/v1/arena/notices') {
+        return ok({'unread': 0, 'notices': <dynamic>[]});
+      }
+      if (path == '/v1/arena/username' && req.method == 'POST') {
+        bodies.add(decodeBody(req));
+        return ok(status(username: 'new_user'));
+      }
+      return http.Response('unexpected ${req.method} $path', 500);
+    });
+
+    await show(tester, const ArenaTab());
+    expect(find.text('Choose your Arena username'), findsOneWidget);
+    final field = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(field, 'new_user');
+    await tester.tap(find.text('Save username'));
+    await settle(tester);
+    expect(bodies, [
+      {'username': 'new_user'},
+    ]);
+    expect(find.text('Choose your Arena username'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 16));
   });
 }

@@ -10,9 +10,11 @@ library;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../services/account.dart';
+import '../services/username.dart';
 import '../services/google_native.dart';
 import '../services/guest_mode.dart';
 import '../services/server_config.dart';
@@ -30,7 +32,9 @@ class AccountScreen extends StatefulWidget {
 
 class _AccountScreenState extends State<AccountScreen> {
   final _email = TextEditingController();
+  final _username = TextEditingController();
   final _password = TextEditingController();
+  final _usernameFocus = FocusNode();
   final _passwordFocus = FocusNode();
   bool _creating = true;
   bool _busy = false;
@@ -60,7 +64,9 @@ class _AccountScreenState extends State<AccountScreen> {
     Account.instance.oauthError.removeListener(_onGoogleResult);
     Account.instance.recovering.removeListener(_onRecovering);
     _email.dispose();
+    _username.dispose();
     _password.dispose();
+    _usernameFocus.dispose();
     _passwordFocus.dispose();
     super.dispose();
   }
@@ -223,6 +229,14 @@ class _AccountScreenState extends State<AccountScreen> {
       return;
     }
     if (!_termsOk()) return;
+    final username = _username.text.trim();
+    if (_creating) {
+      final problem = usernameProblem(username);
+      if (problem != null) {
+        setState(() => _error = problem);
+        return;
+      }
+    }
     FocusScope.of(context).unfocus();
     setState(() {
       _busy = true;
@@ -233,7 +247,11 @@ class _AccountScreenState extends State<AccountScreen> {
     String? error;
     var needsConfirmation = false;
     if (_creating) {
-      final result = await Account.instance.signUp(email, password);
+      final result = await Account.instance.signUp(
+        email,
+        password,
+        username: username,
+      );
       error = result.error;
       needsConfirmation = result.needsConfirmation;
     } else {
@@ -363,8 +381,9 @@ class _AccountScreenState extends State<AccountScreen> {
                                     autocorrect: false,
                                     autofillHints: const [AutofillHints.email],
                                     textInputAction: TextInputAction.next,
-                                    onSubmitted: (_) =>
-                                        _passwordFocus.requestFocus(),
+                                    onSubmitted: (_) => _creating
+                                        ? _usernameFocus.requestFocus()
+                                        : _passwordFocus.requestFocus(),
                                     decoration: const InputDecoration(
                                       labelText: 'Email',
                                       prefixIcon: Icon(
@@ -372,6 +391,38 @@ class _AccountScreenState extends State<AccountScreen> {
                                       ),
                                     ),
                                   ),
+                                  if (_creating) ...[
+                                    const SizedBox(height: 12),
+                                    TextField(
+                                      controller: _username,
+                                      focusNode: _usernameFocus,
+                                      autocorrect: false,
+                                      enableSuggestions: false,
+                                      textInputAction: TextInputAction.next,
+                                      inputFormatters: [
+                                        FilteringTextInputFormatter.allow(
+                                          RegExp('[A-Za-z0-9_]'),
+                                        ),
+                                        LengthLimitingTextInputFormatter(20),
+                                      ],
+                                      onChanged: (_) {
+                                        if (_error != null) {
+                                          setState(() => _error = null);
+                                        }
+                                      },
+                                      onSubmitted: (_) =>
+                                          _passwordFocus.requestFocus(),
+                                      decoration: const InputDecoration(
+                                        labelText: 'Username',
+                                        helperText:
+                                            '3-20 letters, numbers or '
+                                            'underscores. Shown in Arena.',
+                                        prefixIcon: Icon(
+                                          Icons.alternate_email_rounded,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                   const SizedBox(height: 12),
                                 ],
                                 TextField(

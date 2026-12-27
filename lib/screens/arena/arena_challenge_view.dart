@@ -12,6 +12,7 @@ import '../../services/account.dart';
 import '../../services/arena_client.dart';
 import '../../services/arena_realtime.dart';
 import '../../widgets/app_widgets.dart';
+import '../../widgets/username_dialog.dart';
 import '../upgrade_screen.dart';
 import 'arena_room_screen.dart';
 import 'arena_widgets.dart';
@@ -29,6 +30,8 @@ class _ArenaChallengeViewState extends State<ArenaChallengeView> {
   String? _error;
   bool _loading = false;
   bool _joining = false;
+  bool _usernamePromptOpen = false;
+  bool _usernameAsked = false;
   final TextEditingController _codeCtrl = TextEditingController();
   Timer? _timer;
   ArenaRealtime? _rt;
@@ -63,12 +66,39 @@ class _ArenaChallengeViewState extends State<ArenaChallengeView> {
 
   void _onAccount() {
     if (Account.instance.isSignedIn) {
+      _usernameAsked = false;
       _load();
     } else if (mounted) {
       setState(() {
         _status = null;
         _rooms = const [];
         _error = null;
+        _usernameAsked = false;
+      });
+    }
+  }
+
+  /// Existing accounts without a username choose one on first Arena entry.
+  Future<void> _maybePromptUsername() async {
+    if (_usernamePromptOpen || _usernameAsked || !mounted) return;
+    if (!Account.instance.isSignedIn) return;
+    final status = _status;
+    if (status == null) return;
+    final current = status['username'];
+    if (current is String && current.isNotEmpty) return;
+    _usernamePromptOpen = true;
+    _usernameAsked = true;
+    final saved = await showUsernameDialog(
+      context,
+      title: 'Choose your Arena username',
+    );
+    _usernamePromptOpen = false;
+    if (saved != null && mounted) {
+      setState(() {
+        final latest = _status;
+        if (latest != null) {
+          _status = {...latest, 'username': saved};
+        }
       });
     }
   }
@@ -88,6 +118,7 @@ class _ArenaChallengeViewState extends State<ArenaChallengeView> {
         _rooms = results[1]['rooms'] as List? ?? const [];
         _error = null;
       });
+      _maybePromptUsername();
     } catch (e) {
       if (!mounted) return;
       if (!quiet || _status == null) setState(() => _error = arenaError(e));
@@ -198,25 +229,10 @@ class _ArenaChallengeViewState extends State<ArenaChallengeView> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Host a room on a paid plan and everyone answers the same '
-                  'live questions in real time. Free accounts join any room '
-                  'by its 6-character code.',
+                  'Host a room and race to answer the same questions in '
+                  'real time. Join any game using its 6-character code.',
                   style: theme.textTheme.bodySmall,
                 ),
-                if (status != null) ...[
-                  const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 6,
-                    children: [
-                      Pill('Up to ${status['room_max_players']} players'),
-                      Pill('${status['max_questions']} questions max'),
-                      Pill(
-                        '${status['min_seconds']}-${status['max_seconds']}s each',
-                      ),
-                    ],
-                  ),
-                ],
                 const SizedBox(height: 14),
                 Row(
                   children: [
@@ -342,12 +358,12 @@ class _RoomCard extends StatelessWidget {
           ),
         ),
         title: Text(
-          '${room['host_name']}\'s room'
+          '${room['name'] ?? 'Arena room'}'
           '${room['is_host'] == true ? ' (you host)' : ''}',
         ),
         subtitle: Text(
-          '$_statusLabel · ${room['player_count']} players · '
-          'score ${room['your_score']}',
+          'Host ${room['host_name']} · $_statusLabel · '
+          '${room['player_count']} players · score ${room['your_score']}',
         ),
         trailing: Text(
           room['code'] as String? ?? '',
@@ -370,6 +386,7 @@ class _CreateRoomDialog extends StatefulWidget {
 }
 
 class _CreateRoomDialogState extends State<_CreateRoomDialog> {
+  final TextEditingController _nameCtrl = TextEditingController();
   ArenaTopicChoice? _choice;
   late int _count;
   late int _seconds;
@@ -390,14 +407,34 @@ class _CreateRoomDialogState extends State<_CreateRoomDialog> {
     _seconds = minS <= 30 && 30 <= _maxS ? 30 : minS;
   }
 
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    super.dispose();
+  }
+
   Future<void> _pickTopics() async {
     final picked = await showArenaTopicPicker(context);
-    if (picked != null && mounted) setState(() => _choice = picked);
+    if (picked != null && mounted) {
+      setState(() {
+        _choice = picked;
+        _error = null;
+      });
+    }
   }
 
   Future<void> _create() async {
+    final name = _nameCtrl.text.trim();
+    if (name.isEmpty) {
+      setState(() => _error = 'Give your room a name.');
+      return;
+    }
+    if (name.length > 60) {
+      setState(() => _error = 'Keep the room name to 60 characters.');
+      return;
+    }
     final choice = _choice;
-    if (choice == null) {
+    if (choice == null || (choice.topics.isEmpty && choice.units.isEmpty)) {
       setState(() => _error = 'Choose at least one topic or unit.');
       return;
     }
@@ -407,6 +444,7 @@ class _CreateRoomDialogState extends State<_CreateRoomDialog> {
     });
     try {
       final state = await ArenaClient.createRoom(
+        name: name,
         topics: choice.topics,
         units: choice.units,
         questionCount: _count,
@@ -440,6 +478,21 @@ class _CreateRoomDialogState extends State<_CreateRoomDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              TextField(
+                controller: _nameCtrl,
+                enabled: !_sending,
+                autofocus: true,
+                maxLength: 60,
+                textCapitalization: TextCapitalization.sentences,
+                onChanged: (_) {
+                  if (_error != null) setState(() => _error = null);
+                },
+                decoration: const InputDecoration(
+                  labelText: 'Room name',
+                  hintText: 'e.g. Friday night revision',
+                ),
+              ),
+              const SizedBox(height: 4),
               OutlinedButton.icon(
                 onPressed: _sending ? null : _pickTopics,
                 icon: const Icon(Icons.topic_outlined),
@@ -447,8 +500,7 @@ class _CreateRoomDialogState extends State<_CreateRoomDialog> {
                   selectedCount == 0
                       ? 'Choose topics or units'
                       : 'Selected $selectedCount topic'
-                            '${selectedCount == 1 ? '' : 's'}/unit'
-                            '${choice!.units.length > 1 ? 's' : ''}',
+                            '${selectedCount == 1 ? '' : 's'}',
                 ),
               ),
               const SizedBox(height: 12),

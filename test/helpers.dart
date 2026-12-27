@@ -11,6 +11,7 @@ import 'package:http/testing.dart';
 import 'package:quiz_alarm/data/app_database.dart';
 import 'package:quiz_alarm/data/question_repository.dart';
 import 'package:quiz_alarm/services/account.dart';
+import 'package:quiz_alarm/services/arena_client.dart';
 import 'package:quiz_alarm/services/ai_client.dart';
 import 'package:quiz_alarm/services/entitlements.dart';
 import 'package:quiz_alarm/services/profile_picture.dart';
@@ -44,6 +45,10 @@ Future<void> resetApp({
   FlutterSecureStorage.setMockInitialValues({});
   Account.instance.resetForTest();
   if (signedIn) Account.instance.signInForTest();
+  // No real Arena server in tests unless a test replaces this with its own.
+  ArenaClient.httpClient = MockClient(
+    (_) async => http.Response('{"detail":"Arena is offline in tests."}', 503),
+  );
   // No profile picture on the (fake) server unless a test puts one there.
   ProfilePicture.resetForTest();
   ProfilePicture.httpClient = MockClient((_) async => http.Response('', 404));

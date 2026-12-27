@@ -264,6 +264,7 @@ class SystemBridge {
   /// Covers the one that opened the app and those arriving while it runs.
   static Future<void> listen({
     required void Function(String link) onAuthLink,
+    required void Function(String link) onArenaLink,
     required void Function(int alarmId, DateTime? ringAt) onSkipAlarm,
   }) async {
     if (!_android) return;
@@ -286,6 +287,10 @@ class SystemBridge {
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'authLink' && call.arguments is String) {
         onAuthLink(call.arguments as String);
+      } else if (call.method == 'arenaLink' && call.arguments is String) {
+        onArenaLink(call.arguments as String);
+        // Tell Android it arrived, so a repeat on the next resume is a no-op.
+        unawaited(_channel.invokeMethod<Object?>('takeArenaLink'));
       } else if (call.method == 'skipAlarm') {
         skip(call.arguments);
         // Tell Android it arrived, so it is not handed over again.
@@ -295,6 +300,8 @@ class SystemBridge {
     try {
       final link = await _channel.invokeMethod<String>('takeAuthLink');
       if (link != null) onAuthLink(link);
+      final arenaLink = await _channel.invokeMethod<String>('takeArenaLink');
+      if (arenaLink != null) onArenaLink(arenaLink);
       skip(await _channel.invokeMethod<Object?>('takeSkipAlarm'));
     } catch (e) {
       debugPrint('Reading what Android handed over failed: $e');

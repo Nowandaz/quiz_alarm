@@ -4,6 +4,7 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../services/account.dart';
@@ -138,13 +139,24 @@ class _ArenaSquadsViewState extends State<ArenaSquadsView> {
       builder: (_) => const _SquadFormDialog(),
     );
     if (detail == null || !mounted) return;
-    final squad = detail['squad'];
-    if (squad is Map && squad['id'] is String) {
-      await _openSquad(
-        squad['id'] as String,
-        Map<String, dynamic>.from(detail),
-      );
-    }
+    // Stay on the main Squads page after creating when you had no squad.
+    arenaSnack(context, 'Squad created. Share its invite code to add people.');
+    await _load();
+  }
+
+  Future<void> _openNotices() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(builder: (_) => const ArenaNoticesScreen()),
+    );
+    _load();
+  }
+
+  Future<void> _openBlocked() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(builder: (_) => const ArenaBlocksScreen()),
+    );
   }
 
   Future<void> _join() async {
@@ -183,12 +195,13 @@ class _ArenaSquadsViewState extends State<ArenaSquadsView> {
       final detail = await ArenaClient.joinSquad(code);
       if (!mounted) return;
       final squad = detail['squad'];
-      if (squad is Map && squad['id'] is String) {
-        await _openSquad(
-          squad['id'] as String,
-          Map<String, dynamic>.from(detail),
-        );
-      }
+      arenaSnack(
+        context,
+        squad is Map && squad['name'] is String
+            ? 'Joined ${squad['name']}.'
+            : 'Joined the squad.',
+      );
+      await _load();
     } catch (e) {
       if (mounted) arenaSnack(context, arenaError(e));
     } finally {
@@ -217,6 +230,73 @@ class _ArenaSquadsViewState extends State<ArenaSquadsView> {
           24 + MediaQuery.paddingOf(context).bottom,
         ),
         children: [
+          Align(
+            alignment: Alignment.centerRight,
+            child: PopupMenuButton<String>(
+              tooltip: 'Squad options',
+              onSelected: (action) {
+                switch (action) {
+                  case 'create':
+                    _create();
+                  case 'join':
+                    _join();
+                  case 'notices':
+                    _openNotices();
+                  case 'blocked':
+                    _openBlocked();
+                }
+              },
+              itemBuilder: (_) => [
+                const PopupMenuItem(
+                  value: 'create',
+                  child: Row(
+                    children: [
+                      Icon(Icons.group_add_rounded, size: 20),
+                      SizedBox(width: 10),
+                      Text('Create squad'),
+                    ],
+                  ),
+                ),
+                const PopupMenuItem(
+                  value: 'join',
+                  child: Row(
+                    children: [
+                      Icon(Icons.login_rounded, size: 20),
+                      SizedBox(width: 10),
+                      Text('Join by code'),
+                    ],
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'notices',
+                  child: Row(
+                    children: [
+                      Badge(
+                        isLabelVisible: _unread > 0,
+                        label: Text('$_unread'),
+                        child: const Icon(
+                          Icons.notifications_rounded,
+                          size: 20,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Text(_unread > 0 ? 'Notices ($_unread)' : 'Notices'),
+                    ],
+                  ),
+                ),
+                const PopupMenuItem(
+                  value: 'blocked',
+                  child: Row(
+                    children: [
+                      Icon(Icons.block_rounded, size: 20),
+                      SizedBox(width: 10),
+                      Text('Blocked'),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
           if (_error != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
@@ -227,65 +307,9 @@ class _ArenaSquadsViewState extends State<ArenaSquadsView> {
                 ),
               ),
             ),
-          Row(
-            children: [
-              Expanded(
-                child: FilledButton.icon(
-                  onPressed: _create,
-                  icon: const Icon(Icons.group_add_rounded),
-                  label: const Text('Create squad'),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: _joining ? null : _join,
-                  icon: const Icon(Icons.login_rounded),
-                  label: const Text('Join by code'),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(
-                child: TextButton.icon(
-                  onPressed: () async {
-                    await Navigator.push(
-                      context,
-                      MaterialPageRoute<void>(
-                        builder: (_) => const ArenaNoticesScreen(),
-                      ),
-                    );
-                    _load();
-                  },
-                  icon: Badge(
-                    isLabelVisible: _unread > 0,
-                    label: Text('$_unread'),
-                    child: const Icon(Icons.notifications_rounded),
-                  ),
-                  label: Text(_unread > 0 ? 'Notices ($_unread)' : 'Notices'),
-                ),
-              ),
-              Expanded(
-                child: TextButton.icon(
-                  onPressed: () => Navigator.push(
-                    context,
-                    MaterialPageRoute<void>(
-                      builder: (_) => const ArenaBlocksScreen(),
-                    ),
-                  ),
-                  icon: const Icon(Icons.block_rounded),
-                  label: const Text('Blocked'),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
           if (_squads.isEmpty)
             Padding(
-              padding: const EdgeInsets.symmetric(vertical: 32),
+              padding: const EdgeInsets.fromLTRB(0, 4, 0, 24),
               child: Column(
                 children: [
                   Icon(
@@ -301,6 +325,26 @@ class _ArenaSquadsViewState extends State<ArenaSquadsView> {
                     'members can propose challenges and compare rankings.',
                     textAlign: TextAlign.center,
                     style: theme.textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: _create,
+                          icon: const Icon(Icons.group_add_rounded),
+                          label: const Text('Create squad'),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: _joining ? null : _join,
+                          icon: const Icon(Icons.login_rounded),
+                          label: const Text('Join by code'),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -518,22 +562,29 @@ class ArenaSquadDetailScreen extends StatefulWidget {
   State<ArenaSquadDetailScreen> createState() => _ArenaSquadDetailScreenState();
 }
 
-class _ArenaSquadDetailScreenState extends State<ArenaSquadDetailScreen> {
+class _ArenaSquadDetailScreenState extends State<ArenaSquadDetailScreen>
+    with SingleTickerProviderStateMixin {
   Map<String, dynamic>? _detail;
   Map<String, dynamic>? _challenges;
   Map<String, dynamic>? _board;
   Map<String, dynamic>? _status;
+  List<Map<String, dynamic>> _messages = const [];
   String _period = 'week';
   String? _error;
   String? _actionError;
   bool _loading = false;
   bool _busy = false;
+  bool _sendingMessage = false;
+  final TextEditingController _chatCtrl = TextEditingController();
+  final ScrollController _chatScroll = ScrollController();
+  late final TabController _tabController;
   Timer? _timer;
   ArenaRealtime? _rt;
 
   @override
   void initState() {
     super.initState();
+    _tabController = TabController(length: 4, vsync: this);
     if (widget.initial != null) _detail = widget.initial;
     _load();
     _timer = Timer.periodic(
@@ -550,25 +601,43 @@ class _ArenaSquadDetailScreenState extends State<ArenaSquadDetailScreen> {
   void dispose() {
     _timer?.cancel();
     _rt?.dispose();
+    _tabController.dispose();
+    _chatCtrl.dispose();
+    _chatScroll.dispose();
     super.dispose();
+  }
+
+  Future<List<Map<String, dynamic>>?> _fetchMessages() async {
+    try {
+      final raw = await ArenaClient.squadMessages(widget.squadId);
+      return ((raw['messages'] as List?) ?? const [])
+          .whereType<Map>()
+          .map(Map<String, dynamic>.from)
+          .toList();
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<void> _load({bool quiet = false}) async {
     if (_loading) return;
     _loading = true;
     try {
+      final messagesFuture = _fetchMessages();
       final results = await Future.wait([
         ArenaClient.squad(widget.squadId),
         ArenaClient.squadChallenges(widget.squadId),
         ArenaClient.squadBoard(widget.squadId, period: _period),
         ArenaClient.status(),
       ]);
+      final messages = await messagesFuture;
       if (!mounted) return;
       setState(() {
         _detail = results[0];
         _challenges = results[1];
         _board = results[2];
         _status = results[3];
+        if (messages != null) _messages = messages;
         _error = null;
       });
     } catch (e) {
@@ -578,6 +647,12 @@ class _ArenaSquadDetailScreenState extends State<ArenaSquadDetailScreen> {
     } finally {
       _loading = false;
     }
+  }
+
+  Future<void> _refreshMessages() async {
+    final messages = await _fetchMessages();
+    if (!mounted || messages == null) return;
+    setState(() => _messages = messages);
   }
 
   Future<void> _decide(String challengeId, bool approve) async {
@@ -691,7 +766,46 @@ class _ArenaSquadDetailScreenState extends State<ArenaSquadDetailScreen> {
     }
   }
 
+  Future<void> _removeMember(Map member) async {
+    final uid = member['user_id'] as String? ?? '';
+    final name = member['display_name'] as String? ?? 'Learner';
+    if (uid.isEmpty) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Remove $name?'),
+        content: const Text(
+          'They leave this squad and lose their squad challenge results. '
+          'They can join again with the invite code.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await ArenaClient.removeSquadMember(widget.squadId, uid);
+      if (!mounted) return;
+      arenaSnack(context, 'Removed $name from the squad.');
+      await _load();
+    } catch (e) {
+      if (mounted) setState(() => _actionError = arenaError(e));
+    }
+  }
+
   Future<void> _memberAction(Map member, String action) async {
+    if (action == 'remove') {
+      await _removeMember(member);
+      return;
+    }
     final uid = member['user_id'] as String? ?? '';
     final name = member['display_name'] as String? ?? 'Learner';
     if (action == 'block') {
@@ -713,11 +827,51 @@ class _ArenaSquadDetailScreenState extends State<ArenaSquadDetailScreen> {
     );
   }
 
+  Future<void> _copyValue(String label, String value) async {
+    await Clipboard.setData(ClipboardData(text: value));
+    if (mounted) arenaSnack(context, '$label copied.');
+  }
+
+  Future<void> _sendMessage() async {
+    if (_sendingMessage) return;
+    final body = _chatCtrl.text.trim();
+    if (body.isEmpty) return;
+    if (body.length > 1000) {
+      arenaSnack(context, 'Keep messages to 1000 characters.');
+      return;
+    }
+    setState(() {
+      _sendingMessage = true;
+      _actionError = null;
+    });
+    try {
+      await ArenaClient.sendSquadMessage(widget.squadId, body);
+      if (!mounted) return;
+      _chatCtrl.clear();
+      await _refreshMessages();
+    } catch (e) {
+      if (mounted) arenaSnack(context, arenaError(e));
+    } finally {
+      if (mounted) setState(() => _sendingMessage = false);
+    }
+  }
+
+  Future<void> _deleteMessage(String id) async {
+    if (id.isEmpty) return;
+    try {
+      await ArenaClient.deleteSquadMessage(widget.squadId, id);
+      if (!mounted) return;
+      await _refreshMessages();
+    } catch (e) {
+      if (mounted) arenaSnack(context, arenaError(e));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final detail = _detail;
-    final squad = detail?['squad'] as Map<String, dynamic>?;
+    final rawSquad = detail?['squad'];
+    final squad = rawSquad is Map ? Map<String, dynamic>.from(rawSquad) : null;
     return Scaffold(
       appBar: AppBar(
         title: Text(squad == null ? 'Squad' : '${squad['name']}'),
@@ -729,73 +883,295 @@ class _ArenaSquadDetailScreenState extends State<ArenaSquadDetailScreen> {
               icon: const Icon(Icons.edit_rounded),
             ),
         ],
+        bottom: TabBar(
+          controller: _tabController,
+          labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+          tabs: const [
+            Tab(text: 'Members'),
+            Tab(text: 'Challenges'),
+            Tab(text: 'Leaderboard'),
+            Tab(text: 'Chat'),
+          ],
+        ),
       ),
-      body: detail == null
+      body: detail == null || squad == null
           ? Center(
               child: _error == null
                   ? const CircularProgressIndicator()
                   : Padding(
                       padding: const EdgeInsets.all(24),
-                      child: Text(_error!, textAlign: TextAlign.center),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(_error!, textAlign: TextAlign.center),
+                          const SizedBox(height: 12),
+                          FilledButton(
+                            onPressed: _load,
+                            child: const Text('Try again'),
+                          ),
+                        ],
+                      ),
                     ),
             )
-          : RefreshIndicator(
-              onRefresh: _load,
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+          : TabBarView(
+              controller: _tabController,
+              children: [
+                _membersTab(detail, squad),
+                _challengesTab(detail, squad),
+                _leaderboardTab(),
+                _chatTab(),
+              ],
+            ),
+    );
+  }
+
+  Widget _tabScroll(List<Widget> children) {
+    final theme = Theme.of(context);
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: EdgeInsets.fromLTRB(
+          16,
+          12,
+          16,
+          24 + MediaQuery.paddingOf(context).bottom,
+        ),
+        children: [
+          if (_actionError != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                _actionError!,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.error,
+                ),
+              ),
+            ),
+          ...children,
+        ],
+      ),
+    );
+  }
+
+  Widget _membersTab(Map<String, dynamic> detail, Map<String, dynamic> squad) =>
+      _tabScroll([
+        _header(squad),
+        const SizedBox(height: 10),
+        _inviteCard(squad),
+        const SizedBox(height: 14),
+        _membersSection(detail, squad),
+        const SizedBox(height: 16),
+        OutlinedButton.icon(
+          onPressed: _leave,
+          icon: const Icon(Icons.logout_rounded),
+          label: const Text('Leave squad'),
+        ),
+      ]);
+
+  Widget _challengesTab(
+    Map<String, dynamic> detail,
+    Map<String, dynamic> squad,
+  ) {
+    final owner = squad['is_owner'] == true;
+    return _tabScroll([
+      FilledButton.icon(
+        onPressed: _propose,
+        icon: Icon(
+          owner ? Icons.add_task_rounded : Icons.lightbulb_outline_rounded,
+        ),
+        label: Text(owner ? 'Post a challenge' : 'Propose a challenge'),
+      ),
+      ..._proposalSections(detail),
+      const SizedBox(height: 16),
+      _openChallenges(),
+    ]);
+  }
+
+  Widget _leaderboardTab() => _tabScroll([_boardSection()]);
+
+  Widget _chatTab() {
+    final theme = Theme.of(context);
+    final messages = _messages;
+    final bottom = MediaQuery.paddingOf(context).bottom;
+    return Column(
+      children: [
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: _load,
+            child: messages.isEmpty
+                ? ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.all(24),
+                    children: [
+                      const SizedBox(height: 40),
+                      Icon(
+                        Icons.forum_outlined,
+                        size: 40,
+                        color: theme.colorScheme.primary,
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        'No messages yet',
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.titleMedium,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Say hello to your squad.',
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ],
+                  )
+                : ListView.builder(
+                    controller: _chatScroll,
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                    itemCount: messages.length,
+                    itemBuilder: (context, i) =>
+                        _messageTile(theme, messages[i]),
+                  ),
+          ),
+        ),
+        Container(
+          padding: EdgeInsets.fromLTRB(12, 8, 8, 8 + bottom),
+          decoration: BoxDecoration(
+            color: theme.colorScheme.surfaceContainerLow,
+            border: Border(
+              top: BorderSide(color: theme.colorScheme.outlineVariant),
+            ),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (_actionError != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6, left: 4),
+                  child: Text(
+                    _actionError!,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.error,
+                    ),
+                  ),
+                ),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  if (_actionError != null)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Text(
-                        _actionError!,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.error,
+                  Expanded(
+                    child: TextField(
+                      controller: _chatCtrl,
+                      enabled: !_sendingMessage,
+                      minLines: 1,
+                      maxLines: 4,
+                      maxLength: 1000,
+                      textCapitalization: TextCapitalization.sentences,
+                      textInputAction: TextInputAction.send,
+                      inputFormatters: [LengthLimitingTextInputFormatter(1000)],
+                      onChanged: (_) => setState(() {}),
+                      onSubmitted: (_) => _sendMessage(),
+                      decoration: InputDecoration(
+                        hintText: 'Message the squad',
+                        isDense: true,
+                        counterText: '',
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
                         ),
                       ),
                     ),
-                  _header(squad!),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: FilledButton.icon(
-                          onPressed: _propose,
-                          icon: Icon(
-                            squad['is_owner'] == true
-                                ? Icons.add_task_rounded
-                                : Icons.lightbulb_outline_rounded,
-                          ),
-                          label: Text(
-                            squad['is_owner'] == true
-                                ? 'Post a challenge'
-                                : 'Propose a challenge',
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      OutlinedButton(
-                        onPressed: _leave,
-                        child: const Text('Leave'),
-                      ),
-                    ],
                   ),
-                  const SizedBox(height: 16),
-                  _membersSection(detail),
-                  ..._proposalSections(detail),
-                  const SizedBox(height: 16),
-                  _openChallenges(),
-                  const SizedBox(height: 16),
-                  _boardSection(),
+                  const SizedBox(width: 8),
+                  IconButton.filled(
+                    tooltip: 'Send message',
+                    onPressed: _sendingMessage || _chatCtrl.text.trim().isEmpty
+                        ? null
+                        : _sendMessage,
+                    icon: const Icon(Icons.send_rounded),
+                  ),
                 ],
               ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _messageTile(ThemeData theme, Map<String, dynamic> message) {
+    final mine = message['is_you'] == true;
+    final when = parseArenaTime(message['created_at']);
+    return Align(
+      alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.fromLTRB(12, 8, 8, 10),
+        constraints: BoxConstraints(
+          maxWidth: MediaQuery.sizeOf(context).width * 0.82,
+        ),
+        decoration: BoxDecoration(
+          color: mine
+              ? theme.colorScheme.primaryContainer
+              : theme.colorScheme.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    '${message['display_name']}${mine ? ' (you)' : ''}',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                if (when != null) ...[
+                  const SizedBox(width: 8),
+                  Text(arenaDate(when), style: theme.textTheme.labelSmall),
+                ],
+                if (message['can_delete'] == true)
+                  IconButton(
+                    tooltip: 'Delete message',
+                    onPressed: () =>
+                        _deleteMessage(message['id'] as String? ?? ''),
+                    icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                    visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints(
+                      minWidth: 28,
+                      minHeight: 28,
+                    ),
+                    padding: EdgeInsets.zero,
+                  ),
+              ],
             ),
+            const SizedBox(height: 4),
+            Text(
+              message['body'] as String? ?? '',
+              style: theme.textTheme.bodyMedium,
+            ),
+          ],
+        ),
+      ),
     );
   }
 
   Widget _header(Map<String, dynamic> squad) {
     final theme = Theme.of(context);
     final stats = _stringList(squad['ranking_stats']);
+    final role = squad['is_owner'] == true
+        ? 'You own it'
+        : squad['is_admin'] == true
+        ? 'App admin'
+        : 'Member';
     return GlossCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -804,41 +1180,17 @@ class _ArenaSquadDetailScreenState extends State<ArenaSquadDetailScreen> {
             children: [
               Expanded(
                 child: Text(
-                  '${squad['name']}',
-                  style: theme.textTheme.headlineSmall,
+                  'Owner ${squad['owner_name']} · ${squad['member_count']} '
+                  'member${squad['member_count'] == 1 ? '' : 's'}',
+                  style: theme.textTheme.titleSmall,
                 ),
               ),
-              Pill(squad['is_owner'] == true ? 'You own it' : 'Member'),
+              Pill(role),
             ],
           ),
-          const SizedBox(height: 4),
-          Text(
-            'Owner ${squad['owner_name']} · ${squad['member_count']} '
-            'member${squad['member_count'] == 1 ? '' : 's'}',
-            style: theme.textTheme.bodySmall,
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Text('Invite code: ', style: theme.textTheme.bodySmall),
-              SelectableText(
-                '${squad['invite_code']}',
-                style: theme.textTheme.titleMedium?.copyWith(
-                  letterSpacing: 2,
-                  fontFamily: 'monospace',
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           Text(
             'Ranked by: ${stats.map((s) => arenaStatLabels[s] ?? s).join(', ')}',
-            style: theme.textTheme.bodySmall,
-          ),
-          const SizedBox(height: 2),
-          Text(
-            'Free accounts can join by code; challenges with premium '
-            'questions need a paid owner.',
             style: theme.textTheme.bodySmall,
           ),
         ],
@@ -846,9 +1198,78 @@ class _ArenaSquadDetailScreenState extends State<ArenaSquadDetailScreen> {
     );
   }
 
-  Widget _membersSection(Map<String, dynamic> detail) {
+  Widget _inviteCard(Map<String, dynamic> squad) {
+    final theme = Theme.of(context);
+    final code = '${squad['invite_code'] ?? ''}';
+    final shareUrl =
+        squad['share_url'] as String? ??
+        'https://brainoclock.onrender.com/join.html?squad=$code';
+    return GlossCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Invite people', style: theme.textTheme.titleMedium),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Text('Invite code: ', style: theme.textTheme.bodySmall),
+              Expanded(
+                child: SelectableText(
+                  code,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    letterSpacing: 2,
+                    fontFamily: 'monospace',
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Copy invite code',
+                onPressed: code.isEmpty
+                    ? null
+                    : () => _copyValue('Invite code', code),
+                icon: const Icon(Icons.copy_rounded, size: 20),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text('Share link', style: theme.textTheme.labelSmall),
+          const SizedBox(height: 4),
+          Container(
+            padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
+            decoration: BoxDecoration(
+              color: theme.colorScheme.surfaceContainerHighest.withValues(
+                alpha: 0.5,
+              ),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: SelectableText(
+                    shareUrl,
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Copy share link',
+                  onPressed: () => _copyValue('Squad link', shareUrl),
+                  icon: const Icon(Icons.link_rounded, size: 20),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _membersSection(
+    Map<String, dynamic> detail,
+    Map<String, dynamic> squad,
+  ) {
     final theme = Theme.of(context);
     final members = (detail['members'] as List? ?? const []);
+    final canManage = squad['is_owner'] == true || squad['is_admin'] == true;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -872,10 +1293,19 @@ class _ArenaSquadDetailScreenState extends State<ArenaSquadDetailScreen> {
                   trailing: m['is_you'] == true
                       ? null
                       : PopupMenuButton<String>(
+                          tooltip: 'Member options',
                           onSelected: (a) => _memberAction(m, a),
-                          itemBuilder: (_) => const [
-                            PopupMenuItem(value: 'block', child: Text('Block')),
-                            PopupMenuItem(
+                          itemBuilder: (_) => [
+                            if (canManage && m['role'] != 'owner')
+                              const PopupMenuItem(
+                                value: 'remove',
+                                child: Text('Remove from squad'),
+                              ),
+                            const PopupMenuItem(
+                              value: 'block',
+                              child: Text('Block'),
+                            ),
+                            const PopupMenuItem(
                               value: 'report',
                               child: Text('Report'),
                             ),
@@ -1069,11 +1499,10 @@ class _ArenaSquadDetailScreenState extends State<ArenaSquadDetailScreen> {
             ),
           ],
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: 6),
         Text(
-          'Needs at least ${board?['min_answers'] ?? 10} answered questions '
-          'for accuracy and average time. Times use '
-          '${board?['timezone'] ?? 'Africa/Nairobi'}.',
+          'At least ${board?['min_answers'] ?? 10} answered questions needed '
+          'for accuracy.',
           style: theme.textTheme.bodySmall,
         ),
         const SizedBox(height: 6),

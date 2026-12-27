@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:quiz_alarm/screens/settings_screen.dart';
 import 'package:quiz_alarm/services/account.dart';
+import 'package:quiz_alarm/services/arena_client.dart';
 import 'package:quiz_alarm/services/billing.dart';
 import 'package:quiz_alarm/services/profile_picture.dart';
 import 'package:quiz_alarm/services/entitlements.dart';
@@ -310,5 +311,38 @@ void main() {
       );
       debugDefaultTargetPlatformOverride = null;
     });
+  });
+
+  testWidgets('the Account group shows and edits the Arena username', (
+    tester,
+  ) async {
+    Account.instance.signInForTest();
+    final bodies = <Map<String, dynamic>>[];
+    ArenaClient.httpClient = MockClient((req) async {
+      final path = req.url.path.replaceFirst('/brainwake', '');
+      if (path == '/v1/arena/status') return ok({'username': 'tester_1'});
+      if (path == '/v1/arena/username') {
+        bodies.add(jsonDecode(req.body) as Map<String, dynamic>);
+        return ok({'username': 'renamed_2'});
+      }
+      return http.Response('unexpected $path', 503);
+    });
+    await show(tester);
+    await open(tester, 'Account');
+    expect(find.text('@tester_1'), findsOneWidget);
+
+    await tester.tap(find.text('@tester_1'));
+    await tester.pumpAndSettle();
+    expect(find.text('Change username'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'renamed_2');
+    await tester.runAsync(() async {
+      await tester.tap(find.text('Save username'));
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await tester.pumpAndSettle();
+    expect(bodies, [
+      {'username': 'renamed_2'},
+    ]);
+    expect(find.text('@renamed_2'), findsOneWidget);
   });
 }

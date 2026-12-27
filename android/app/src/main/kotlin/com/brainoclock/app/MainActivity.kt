@@ -57,6 +57,11 @@ class MainActivity : FlutterActivity() {
         @JvmStatic
         var pendingAuthLink: String? = null
 
+        // A room/squad invite link (brainwake://room/CODE or
+        // brainwake://squad/CODE), until the Dart side has taken it.
+        @JvmStatic
+        var pendingArenaLink: String? = null
+
         // The alarm whose heads-up notification had "Skip" tapped.
         // ("alarm id:ring time", set by SkipAlarmActivity.)
         @JvmStatic
@@ -137,6 +142,9 @@ class MainActivity : FlutterActivity() {
             pendingAuthLink = null
             ch.invokeMethod("authLink", it)
         }
+        // Kept until the Dart side takes it (takeArenaLink), for the same
+        // cold-start reason as the auth link.
+        pendingArenaLink?.let { ch.invokeMethod("arenaLink", it) }
         // Kept until the Dart side has taken it (takeSkipAlarm): early in
         // a cold start nothing is listening yet and a pushed message could
         // be lost. Dart ignores the repeat.
@@ -270,6 +278,10 @@ class MainActivity : FlutterActivity() {
                     "takeAuthLink" -> {
                         result.success(pendingAuthLink)
                         pendingAuthLink = null
+                    }
+                    "takeArenaLink" -> {
+                        result.success(pendingArenaLink)
+                        pendingArenaLink = null
                     }
                     "takeSkipAlarm" -> {
                         result.success(pendingSkipAlarm)

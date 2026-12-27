@@ -12,6 +12,7 @@ import 'package:provider/provider.dart';
 import '../services/alarm_provider.dart';
 import '../services/account.dart';
 import '../services/ai_client.dart';
+import '../services/arena_client.dart';
 import '../services/billing.dart';
 import '../services/entitlements.dart';
 import '../services/profile_picture.dart';
@@ -27,6 +28,7 @@ import '../services/system_bridge.dart';
 import '../services/theme_provider.dart';
 import 'account_screen.dart';
 import 'messages_screen.dart';
+import '../widgets/username_dialog.dart';
 import 'alarm_feedback.dart';
 import 'upgrade_screen.dart';
 
@@ -90,6 +92,12 @@ class _SettingsScreenState extends State<SettingsScreen>
 
   // "Share alarm diagnostics". On until the user switches it off.
   bool _shareDiagnostics = true;
+
+  // Arena username (shown in the Account group). Loaded from Arena status.
+  String? _username;
+  bool _usernameLoading = false;
+  bool _usernameLoaded = false;
+  Account? _accountSub;
   bool get _android =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
@@ -97,6 +105,8 @@ class _SettingsScreenState extends State<SettingsScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _accountSub = Account.instance..addListener(_onAccount);
+    _loadUsername();
     _loadPlan();
     _loadAlarmAccess();
     _loadUninstallBlock();
@@ -115,7 +125,52 @@ class _SettingsScreenState extends State<SettingsScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _accountSub?.removeListener(_onAccount);
     super.dispose();
+  }
+
+  void _onAccount() {
+    if (Account.instance.isSignedIn) {
+      _loadUsername(force: true);
+    } else if (mounted) {
+      setState(() {
+        _username = null;
+        _usernameLoaded = false;
+      });
+    }
+  }
+
+  Future<void> _loadUsername({bool force = false}) async {
+    if (!Account.instance.isSignedIn ||
+        _usernameLoading ||
+        (!force && _usernameLoaded)) {
+      return;
+    }
+    _usernameLoading = true;
+    try {
+      final status = await ArenaClient.status();
+      if (mounted) {
+        setState(() {
+          _username = status['username'] as String?;
+          _usernameLoaded = true;
+        });
+      }
+    } catch (e) {
+      debugPrint('Could not read the Arena username: $e');
+    } finally {
+      _usernameLoading = false;
+    }
+  }
+
+  Future<void> _editUsername() async {
+    final saved = await showUsernameDialog(
+      context,
+      current: _username,
+      title: _username == null ? 'Choose your username' : 'Change username',
+    );
+    if (saved != null && mounted) {
+      setState(() => _username = saved);
+    }
   }
 
   /// Back from one of Android's own pages: read the switches again.
@@ -676,6 +731,17 @@ class _SettingsScreenState extends State<SettingsScreen>
           ),
           onTap: _editPicture,
         ),
+      ),
+      ListTile(
+        leading: const Icon(Icons.alternate_email_rounded),
+        title: Text(_username == null ? 'Choose a username' : '@$_username'),
+        subtitle: Text(
+          _username == null
+              ? 'Needed for Arena rooms and squads. Tap to set it.'
+              : 'Shown in Arena rooms and squads. Tap to change.',
+        ),
+        trailing: const Icon(Icons.chevron_right_rounded),
+        onTap: _editUsername,
       ),
       planRow,
       ValueListenableBuilder<bool>(
