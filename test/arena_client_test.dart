@@ -67,6 +67,8 @@ void main() {
     await ArenaClient.removeSquadMember('s1', 'u2');
     await ArenaClient.squadMessages('s1');
     await ArenaClient.sendSquadMessage('s1', '  hello squad  ');
+    await ArenaClient.sendSquadMessage('s1', ' reply here ', replyTo: 'm1');
+    await ArenaClient.editSquadMessage('s1', 'm1', ' fixed ');
     await ArenaClient.deleteSquadMessage('s1', 'm1');
     await ArenaClient.squadBoard('s1', period: 'month');
     await ArenaClient.squadChallenges('s1');
@@ -136,6 +138,9 @@ void main() {
       'POST /v1/arena/squads/s1/members/u2/remove {}',
       'GET /v1/arena/squads/s1/messages?limit=50 ',
       'POST /v1/arena/squads/s1/messages {"body":"hello squad"}',
+      'POST /v1/arena/squads/s1/messages '
+          '{"body":"reply here","reply_to":"m1"}',
+      'PATCH /v1/arena/squads/s1/messages/m1 {"body":"fixed"}',
       'DELETE /v1/arena/squads/s1/messages/m1 ',
       'GET /v1/arena/squads/s1/board?period=month ',
       'GET /v1/arena/squads/s1/challenges ',

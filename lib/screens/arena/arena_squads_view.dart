@@ -45,8 +45,112 @@ String _topicNames(dynamic raw) {
       .join(', ');
 }
 
+/// Shares the Squads overflow actions and unread badge with the app header,
+/// so the three-dot menu can sit at the top-right opposite the Arena title.
+class ArenaSquadsMenuController extends ChangeNotifier {
+  int _section = 0;
+  int _unread = 0;
+  bool _attached = false;
+  bool _signedIn = false;
+  void Function(String action)? _onAction;
+
+  bool get showMenu => _section == 1 && _attached && _signedIn;
+  int get unread => _unread;
+
+  void setSection(int section) {
+    if (_section == section) return;
+    _section = section;
+    notifyListeners();
+  }
+
+  void update({
+    required int unread,
+    required bool signedIn,
+    required void Function(String action) onAction,
+  }) {
+    final changed =
+        !_attached ||
+        _unread != unread ||
+        _signedIn != signedIn ||
+        _onAction != onAction;
+    _unread = unread;
+    _signedIn = signedIn;
+    _onAction = onAction;
+    _attached = true;
+    if (changed) notifyListeners();
+  }
+
+  void detach() {
+    _attached = false;
+    _onAction = null;
+  }
+
+  void select(String action) => _onAction?.call(action);
+}
+
+class ArenaSquadsMenuButton extends StatelessWidget {
+  final ArenaSquadsMenuController controller;
+  const ArenaSquadsMenuButton({super.key, required this.controller});
+
+  @override
+  Widget build(BuildContext context) {
+    final unread = controller.unread;
+    return PopupMenuButton<String>(
+      tooltip: 'Squad options',
+      onSelected: controller.select,
+      itemBuilder: (_) => [
+        const PopupMenuItem(
+          value: 'create',
+          child: Row(
+            children: [
+              Icon(Icons.group_add_rounded, size: 20),
+              SizedBox(width: 10),
+              Text('Create squad'),
+            ],
+          ),
+        ),
+        const PopupMenuItem(
+          value: 'join',
+          child: Row(
+            children: [
+              Icon(Icons.login_rounded, size: 20),
+              SizedBox(width: 10),
+              Text('Join by code'),
+            ],
+          ),
+        ),
+        PopupMenuItem(
+          value: 'notices',
+          child: Row(
+            children: [
+              Badge(
+                isLabelVisible: unread > 0,
+                label: Text('$unread'),
+                child: const Icon(Icons.notifications_rounded, size: 20),
+              ),
+              const SizedBox(width: 10),
+              Text(unread > 0 ? 'Notices ($unread)' : 'Notices'),
+            ],
+          ),
+        ),
+        const PopupMenuItem(
+          value: 'blocked',
+          child: Row(
+            children: [
+              Icon(Icons.block_rounded, size: 20),
+              SizedBox(width: 10),
+              Text('Blocked'),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class ArenaSquadsView extends StatefulWidget {
-  const ArenaSquadsView({super.key});
+  final ArenaSquadsMenuController? menuController;
+  const ArenaSquadsView({super.key, this.menuController});
 
   @override
   State<ArenaSquadsView> createState() => _ArenaSquadsViewState();
@@ -61,11 +165,18 @@ class _ArenaSquadsViewState extends State<ArenaSquadsView> {
   Timer? _timer;
   ArenaRealtime? _rt;
   Account? _account;
+  late final ArenaSquadsMenuController _menu;
+  late final bool _ownsMenu;
 
   @override
   void initState() {
     super.initState();
+    _ownsMenu = widget.menuController == null;
+    _menu = widget.menuController ?? ArenaSquadsMenuController();
     _account = Account.instance..addListener(_onAccount);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _syncMenu();
+    });
     _load();
     _timer = Timer.periodic(
       const Duration(seconds: 15),
@@ -85,7 +196,33 @@ class _ArenaSquadsViewState extends State<ArenaSquadsView> {
     _account?.removeListener(_onAccount);
     _timer?.cancel();
     _rt?.dispose();
+    if (_ownsMenu) {
+      _menu.dispose();
+    } else {
+      _menu.detach();
+    }
     super.dispose();
+  }
+
+  void _syncMenu() {
+    _menu.update(
+      unread: _unread,
+      signedIn: Account.instance.isSignedIn,
+      onAction: _handleMenuAction,
+    );
+  }
+
+  void _handleMenuAction(String action) {
+    switch (action) {
+      case 'create':
+        _create();
+      case 'join':
+        _join();
+      case 'notices':
+        _openNotices();
+      case 'blocked':
+        _openBlocked();
+    }
   }
 
   void _onAccount() {
@@ -97,6 +234,7 @@ class _ArenaSquadsViewState extends State<ArenaSquadsView> {
         _unread = 0;
         _error = null;
       });
+      _syncMenu();
     }
   }
 
@@ -114,6 +252,7 @@ class _ArenaSquadsViewState extends State<ArenaSquadsView> {
         _unread = (results[1]['unread'] as num? ?? 0).toInt();
         _error = null;
       });
+      _syncMenu();
     } catch (e) {
       if (mounted && (!quiet || _error == null)) {
         setState(() => _error = arenaError(e));
@@ -230,73 +369,11 @@ class _ArenaSquadsViewState extends State<ArenaSquadsView> {
           24 + MediaQuery.paddingOf(context).bottom,
         ),
         children: [
-          Align(
-            alignment: Alignment.centerRight,
-            child: PopupMenuButton<String>(
-              tooltip: 'Squad options',
-              onSelected: (action) {
-                switch (action) {
-                  case 'create':
-                    _create();
-                  case 'join':
-                    _join();
-                  case 'notices':
-                    _openNotices();
-                  case 'blocked':
-                    _openBlocked();
-                }
-              },
-              itemBuilder: (_) => [
-                const PopupMenuItem(
-                  value: 'create',
-                  child: Row(
-                    children: [
-                      Icon(Icons.group_add_rounded, size: 20),
-                      SizedBox(width: 10),
-                      Text('Create squad'),
-                    ],
-                  ),
-                ),
-                const PopupMenuItem(
-                  value: 'join',
-                  child: Row(
-                    children: [
-                      Icon(Icons.login_rounded, size: 20),
-                      SizedBox(width: 10),
-                      Text('Join by code'),
-                    ],
-                  ),
-                ),
-                PopupMenuItem(
-                  value: 'notices',
-                  child: Row(
-                    children: [
-                      Badge(
-                        isLabelVisible: _unread > 0,
-                        label: Text('$_unread'),
-                        child: const Icon(
-                          Icons.notifications_rounded,
-                          size: 20,
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Text(_unread > 0 ? 'Notices ($_unread)' : 'Notices'),
-                    ],
-                  ),
-                ),
-                const PopupMenuItem(
-                  value: 'blocked',
-                  child: Row(
-                    children: [
-                      Icon(Icons.block_rounded, size: 20),
-                      SizedBox(width: 10),
-                      Text('Blocked'),
-                    ],
-                  ),
-                ),
-              ],
+          if (_ownsMenu)
+            Align(
+              alignment: Alignment.centerRight,
+              child: ArenaSquadsMenuButton(controller: _menu),
             ),
-          ),
           if (_error != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
@@ -575,6 +652,7 @@ class _ArenaSquadDetailScreenState extends State<ArenaSquadDetailScreen>
   bool _loading = false;
   bool _busy = false;
   bool _sendingMessage = false;
+  Map<String, dynamic>? _replyTo;
   final TextEditingController _chatCtrl = TextEditingController();
   final ScrollController _chatScroll = ScrollController();
   late final TabController _tabController;
@@ -840,14 +918,20 @@ class _ArenaSquadDetailScreenState extends State<ArenaSquadDetailScreen>
       arenaSnack(context, 'Keep messages to 1000 characters.');
       return;
     }
+    final replyTo = _replyTo?['id'] as String?;
     setState(() {
       _sendingMessage = true;
       _actionError = null;
     });
     try {
-      await ArenaClient.sendSquadMessage(widget.squadId, body);
+      await ArenaClient.sendSquadMessage(
+        widget.squadId,
+        body,
+        replyTo: replyTo,
+      );
       if (!mounted) return;
       _chatCtrl.clear();
+      setState(() => _replyTo = null);
       await _refreshMessages();
     } catch (e) {
       if (mounted) arenaSnack(context, arenaError(e));
@@ -856,14 +940,85 @@ class _ArenaSquadDetailScreenState extends State<ArenaSquadDetailScreen>
     }
   }
 
+  void _startReply(Map<String, dynamic> message) {
+    final id = message['id'] as String? ?? '';
+    if (id.isEmpty) return;
+    setState(() {
+      _replyTo = {
+        'id': id,
+        'display_name': message['display_name'] ?? 'Learner',
+        'body': '${message['body'] ?? ''}',
+      };
+    });
+  }
+
+  Future<void> _editMessage(Map<String, dynamic> message) async {
+    final id = message['id'] as String? ?? '';
+    if (id.isEmpty) return;
+    final ctrl = TextEditingController(text: '${message['body'] ?? ''}');
+    final edited = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Edit message'),
+        content: SizedBox(
+          width: 360,
+          child: TextField(
+            controller: ctrl,
+            autofocus: true,
+            minLines: 1,
+            maxLines: 4,
+            maxLength: 1000,
+            inputFormatters: [LengthLimitingTextInputFormatter(1000)],
+            decoration: const InputDecoration(hintText: 'Message the squad'),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (edited == null || !mounted) return;
+    if (edited.isEmpty) {
+      arenaSnack(context, 'Type a message first.');
+      return;
+    }
+    try {
+      await ArenaClient.editSquadMessage(widget.squadId, id, edited);
+      if (!mounted) return;
+      await _refreshMessages();
+    } catch (e) {
+      if (mounted) arenaSnack(context, arenaError(e));
+    }
+  }
+
   Future<void> _deleteMessage(String id) async {
     if (id.isEmpty) return;
     try {
       await ArenaClient.deleteSquadMessage(widget.squadId, id);
       if (!mounted) return;
+      if (_replyTo?['id'] == id) setState(() => _replyTo = null);
       await _refreshMessages();
     } catch (e) {
       if (mounted) arenaSnack(context, arenaError(e));
+    }
+  }
+
+  void _messageAction(Map<String, dynamic> message, String action) {
+    switch (action) {
+      case 'reply':
+        _startReply(message);
+      case 'edit':
+        _editMessage(message);
+      case 'delete':
+        _deleteMessage(message['id'] as String? ?? '');
     }
   }
 
@@ -1056,6 +1211,52 @@ class _ArenaSquadDetailScreenState extends State<ArenaSquadDetailScreen>
                     ),
                   ),
                 ),
+              if (_replyTo != null)
+                Container(
+                  margin: const EdgeInsets.only(bottom: 8, left: 2, right: 4),
+                  padding: const EdgeInsets.fromLTRB(10, 6, 2, 6),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.surfaceContainerHighest.withValues(
+                      alpha: 0.75,
+                    ),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Replying to ${_replyTo!['display_name']}',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            Text(
+                              '${_replyTo!['body']}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodySmall,
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Cancel reply',
+                        onPressed: () => setState(() => _replyTo = null),
+                        icon: const Icon(Icons.close_rounded, size: 18),
+                        visualDensity: VisualDensity.compact,
+                        constraints: const BoxConstraints(
+                          minWidth: 30,
+                          minHeight: 30,
+                        ),
+                        padding: EdgeInsets.zero,
+                      ),
+                    ],
+                  ),
+                ),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
@@ -1105,6 +1306,14 @@ class _ArenaSquadDetailScreenState extends State<ArenaSquadDetailScreen>
   Widget _messageTile(ThemeData theme, Map<String, dynamic> message) {
     final mine = message['is_you'] == true;
     final when = parseArenaTime(message['created_at']);
+    final edited = message['edited_at'] != null;
+    final reply = message['reply_to'];
+    final canEdit = message['can_edit'] == true;
+    final canDelete = message['can_delete'] == true;
+    final stamp = [
+      if (when != null) arenaDate(when),
+      if (edited) 'edited',
+    ].join(' · ');
     return Align(
       alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
@@ -1134,25 +1343,61 @@ class _ArenaSquadDetailScreenState extends State<ArenaSquadDetailScreen>
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                if (when != null) ...[
+                if (stamp.isNotEmpty) ...[
                   const SizedBox(width: 8),
-                  Text(arenaDate(when), style: theme.textTheme.labelSmall),
+                  Text(stamp, style: theme.textTheme.labelSmall),
                 ],
-                if (message['can_delete'] == true)
-                  IconButton(
-                    tooltip: 'Delete message',
-                    onPressed: () =>
-                        _deleteMessage(message['id'] as String? ?? ''),
-                    icon: const Icon(Icons.delete_outline_rounded, size: 18),
-                    visualDensity: VisualDensity.compact,
-                    constraints: const BoxConstraints(
-                      minWidth: 28,
-                      minHeight: 28,
-                    ),
-                    padding: EdgeInsets.zero,
+                PopupMenuButton<String>(
+                  tooltip: 'Message options',
+                  padding: EdgeInsets.zero,
+                  onSelected: (action) => _messageAction(message, action),
+                  itemBuilder: (_) => [
+                    const PopupMenuItem(value: 'reply', child: Text('Reply')),
+                    if (canEdit)
+                      const PopupMenuItem(value: 'edit', child: Text('Edit')),
+                    if (canDelete)
+                      const PopupMenuItem(
+                        value: 'delete',
+                        child: Text('Delete'),
+                      ),
+                  ],
+                  child: const Padding(
+                    padding: EdgeInsets.all(4),
+                    child: Icon(Icons.more_horiz_rounded, size: 18),
                   ),
+                ),
               ],
             ),
+            if (reply is Map) ...[
+              const SizedBox(height: 4),
+              Container(
+                margin: const EdgeInsets.only(right: 4),
+                padding: const EdgeInsets.fromLTRB(8, 5, 8, 5),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.surface.withValues(alpha: 0.55),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Replying to ${reply['display_name'] ?? 'Learner'}',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${reply['body'] ?? ''}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: 4),
             Text(
               message['body'] as String? ?? '',
@@ -1167,6 +1412,8 @@ class _ArenaSquadDetailScreenState extends State<ArenaSquadDetailScreen>
   Widget _header(Map<String, dynamic> squad) {
     final theme = Theme.of(context);
     final stats = _stringList(squad['ranking_stats']);
+    final ownerName = '${squad['owner_name'] ?? ''}'.trim();
+    final memberCount = (squad['member_count'] as num? ?? 0).toInt();
     final role = squad['is_owner'] == true
         ? 'You own it'
         : squad['is_admin'] == true
@@ -1177,12 +1424,22 @@ class _ArenaSquadDetailScreenState extends State<ArenaSquadDetailScreen>
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: Text(
-                  'Owner ${squad['owner_name']} · ${squad['member_count']} '
-                  'member${squad['member_count'] == 1 ? '' : 's'}',
-                  style: theme.textTheme.titleSmall,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      ownerName.isEmpty ? 'Owner' : 'Owner $ownerName',
+                      style: theme.textTheme.titleSmall,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '$memberCount member${memberCount == 1 ? '' : 's'}',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ],
                 ),
               ),
               Pill(role),
@@ -1482,22 +1739,20 @@ class _ArenaSquadDetailScreenState extends State<ArenaSquadDetailScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text('Leaderboard', style: theme.textTheme.titleMedium),
-            ),
-            SegmentedButton<String>(
-              style: const ButtonStyle(visualDensity: VisualDensity.compact),
-              segments: const [
-                ButtonSegment(value: 'week', label: Text('Week')),
-                ButtonSegment(value: 'month', label: Text('Month')),
-                ButtonSegment(value: 'all', label: Text('All')),
-              ],
-              selected: {_period},
-              onSelectionChanged: (v) => _setPeriod(v.first),
-            ),
-          ],
+        Text('Leaderboard', style: theme.textTheme.titleMedium),
+        const SizedBox(height: 8),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: SegmentedButton<String>(
+            style: const ButtonStyle(visualDensity: VisualDensity.compact),
+            segments: const [
+              ButtonSegment(value: 'week', label: Text('Week')),
+              ButtonSegment(value: 'month', label: Text('Month')),
+              ButtonSegment(value: 'all', label: Text('All')),
+            ],
+            selected: {_period},
+            onSelectionChanged: (v) => _setPeriod(v.first),
+          ),
         ),
         const SizedBox(height: 6),
         Text(

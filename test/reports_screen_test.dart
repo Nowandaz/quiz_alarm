@@ -89,6 +89,8 @@ void main() {
     expect(find.text('2 topics'), findsOneWidget);
     expect(find.text('History'), findsOneWidget);
     expect(find.text('2 sessions'), findsOneWidget);
+    // The old separate Arena segment is gone; Arena games live in History.
+    expect(find.text('Arena'), findsNothing);
     // The long lists are no longer on the page itself.
     expect(find.byType(SessionCard), findsNothing);
     expect(find.byType(TopicStatRow), findsNothing);
@@ -157,10 +159,22 @@ void main() {
 
     expect(find.byType(HistoryScreen), findsOneWidget);
     expect(find.byType(SessionCard), findsNWidgets(2));
+    await tester.tap(find.byTooltip('Filter history'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Alarms'));
     await settle(tester);
     expect(find.byType(SessionCard), findsOneWidget);
     expect(find.text('Morning'), findsOneWidget);
+    expect(find.text('Filter: Alarms'), findsOneWidget);
+    await tester.tap(find.byTooltip('Filter history'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Practice'));
+    await settle(tester);
+    expect(find.byType(SessionCard), findsOneWidget);
+    expect(find.text('Revision'), findsOneWidget);
+    await tester.tap(find.text('All'));
+    await settle(tester);
+    expect(find.byType(SessionCard), findsNWidgets(2));
 
     await tester.tap(find.text('Morning'));
     await settle(tester);

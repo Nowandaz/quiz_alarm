@@ -13,8 +13,8 @@ import 'package:quiz_alarm/screens/arena/arena_challenge_play_screen.dart';
 import 'package:quiz_alarm/screens/arena/arena_notices_screen.dart';
 import 'package:quiz_alarm/screens/arena/arena_room_screen.dart';
 import 'package:quiz_alarm/screens/arena/arena_squads_view.dart';
+import 'package:quiz_alarm/screens/history_screen.dart';
 import 'package:quiz_alarm/screens/tabs/arena_tab.dart';
-import 'package:quiz_alarm/screens/tabs/reports_tab.dart';
 import 'package:quiz_alarm/services/arena_client.dart';
 import 'package:quiz_alarm/services/arena_realtime.dart';
 
@@ -591,7 +591,7 @@ void main() {
     await tester.tap(find.text('Chat'));
     await settle(tester);
     expect(find.text('Good luck in the next challenge!'), findsOneWidget);
-    expect(find.byTooltip('Delete message'), findsOneWidget);
+    expect(find.byTooltip('Message options'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 11));
@@ -1062,7 +1062,9 @@ void main() {
     expect(calls, contains('POST /v1/arena/squads/s1/messages'));
     expect(find.text('hello squad'), findsOneWidget);
 
-    await tester.tap(find.byIcon(Icons.delete_outline_rounded));
+    await tester.tap(find.byTooltip('Message options'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete'));
     await settle(tester);
     expect(calls, contains('DELETE /v1/arena/squads/s1/messages/m1'));
     expect(find.text('hello squad'), findsNothing);
@@ -1168,7 +1170,8 @@ void main() {
       return http.Response('unexpected ${req.method} $path', 500);
     });
 
-    await show(tester, const ArenaHistoryView());
+    await tester.runAsync(QuestionRepository.ensureReady);
+    await show(tester, const HistoryScreen());
     expect(find.text('Physiology finals'), findsOneWidget);
     expect(find.text('Study crew'), findsOneWidget);
     expect(find.textContaining('1/2 correct · 1417 pts'), findsOneWidget);

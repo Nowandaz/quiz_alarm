@@ -53,12 +53,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   // The bottom bar slides away while scrolling down a page and comes back
   // when scrolling up.
   bool _navHidden = false;
-  final List<Widget> _tabs = const [
-    AlarmTab(),
-    QuestionBankTab(),
-    ArenaTab(),
-    ReportsTab(),
-  ];
+  final ArenaSquadsMenuController _squadsMenu = ArenaSquadsMenuController();
+  late final List<Widget> _tabs;
   static const List<String> _titles = [
     'Brain O\' Clock',
     'Question banks',
@@ -69,6 +65,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    _tabs = [
+      const AlarmTab(),
+      const QuestionBankTab(),
+      ArenaTab(squadsMenu: _squadsMenu),
+      const ReportsTab(),
+    ];
 
     // Signing out brings the welcome screen back.
     Account.instance.addListener(_onAccount);
@@ -318,6 +320,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     Account.instance.removeListener(_onAccount);
+    _squadsMenu.dispose();
     super.dispose();
   }
 
@@ -557,6 +560,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           if (result == 'tour' && mounted) _runTour();
                         },
                       ),
+                    if (_currentIndex == 2)
+                      ListenableBuilder(
+                        listenable: _squadsMenu,
+                        builder: (context, _) => _squadsMenu.showMenu
+                            ? ArenaSquadsMenuButton(controller: _squadsMenu)
+                            : const SizedBox.shrink(),
+                      ),
                   ],
                 ),
               ),
@@ -620,10 +630,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             clipBehavior: Clip.antiAlias,
             child: NavigationBar(
               selectedIndex: _currentIndex,
-              onDestinationSelected: (i) => setState(() {
-                _currentIndex = i;
-                _navHidden = false;
-              }),
+              onDestinationSelected: (i) {
+                if (i != _currentIndex) _squadsMenu.setSection(0);
+                setState(() {
+                  _currentIndex = i;
+                  _navHidden = false;
+                });
+              },
               destinations: [
                 const NavigationDestination(
                   icon: Icon(Icons.alarm_rounded),

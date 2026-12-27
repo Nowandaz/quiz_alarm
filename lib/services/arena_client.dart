@@ -64,6 +64,11 @@ class ArenaClient {
       final request = switch (method) {
         'GET' => httpClient.get(uri, headers: headers),
         'DELETE' => httpClient.delete(uri, headers: headers),
+        'PATCH' => httpClient.patch(
+          uri,
+          headers: headers,
+          body: jsonEncode(body ?? const <String, dynamic>{}),
+        ),
         _ => httpClient.post(
           uri,
           headers: headers,
@@ -105,6 +110,11 @@ class ArenaClient {
     Map<String, dynamic>? body,
   ]) => _call('POST', path, body: body);
 
+  static Future<Map<String, dynamic>> _patch(
+    String path,
+    Map<String, dynamic> body,
+  ) => _call('PATCH', path, body: body);
+
   static Future<Map<String, dynamic>> _delete(String path) =>
       _call('DELETE', path);
 
@@ -115,7 +125,7 @@ class ArenaClient {
   static Future<Map<String, dynamic>> setUsername(String username) =>
       _post('/v1/arena/username', {'username': username.trim()});
 
-  /// Finished rooms and played squad challenges for the Reports > Arena tab.
+  /// Finished rooms and played squad challenges for the Reports > History screen.
   static Future<Map<String, dynamic>> history() => _get('/v1/arena/history');
 
   // ------------------------------------------------------------- live rooms
@@ -233,9 +243,23 @@ class ArenaClient {
 
   static Future<Map<String, dynamic>> sendSquadMessage(
     String id,
-    String body,
-  ) => _post('/v1/arena/squads/$id/messages', {'body': body.trim()});
+    String body, {
+    String? replyTo,
+  }) => _post('/v1/arena/squads/$id/messages', {
+    'body': body.trim(),
+    if (replyTo != null && replyTo.isNotEmpty) 'reply_to': replyTo,
+  });
 
+  /// Only the author can edit their own message.
+  static Future<Map<String, dynamic>> editSquadMessage(
+    String squadId,
+    String messageId,
+    String body,
+  ) => _patch('/v1/arena/squads/$squadId/messages/$messageId', {
+    'body': body.trim(),
+  });
+
+  /// The author, squad owner or an app admin can delete a message.
   static Future<Map<String, dynamic>> deleteSquadMessage(
     String squadId,
     String messageId,

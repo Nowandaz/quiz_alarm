@@ -8,7 +8,10 @@ import '../arena/arena_challenge_view.dart';
 import '../arena/arena_squads_view.dart';
 
 class ArenaTab extends StatefulWidget {
-  const ArenaTab({super.key});
+  /// Optional shared controller for the Squads overflow menu in the app
+  /// header. Without it, Squads keeps its own menu button inside the list.
+  final ArenaSquadsMenuController? squadsMenu;
+  const ArenaTab({super.key, this.squadsMenu});
 
   @override
   State<ArenaTab> createState() => _ArenaTabState();
@@ -16,6 +19,14 @@ class ArenaTab extends StatefulWidget {
 
 class _ArenaTabState extends State<ArenaTab> {
   int _inner = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.squadsMenu?.setSection(_inner);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -44,7 +55,10 @@ class _ArenaTabState extends State<ArenaTab> {
                 ),
               ],
               selected: {_inner},
-              onSelectionChanged: (v) => setState(() => _inner = v.first),
+              onSelectionChanged: (v) {
+                setState(() => _inner = v.first);
+                widget.squadsMenu?.setSection(_inner);
+              },
             ),
           ),
         ),
@@ -52,7 +66,10 @@ class _ArenaTabState extends State<ArenaTab> {
           child: IndexedStack(
             index: _inner,
             sizing: StackFit.expand,
-            children: const [ArenaChallengeView(), ArenaSquadsView()],
+            children: [
+              const ArenaChallengeView(),
+              ArenaSquadsView(menuController: widget.squadsMenu),
+            ],
           ),
         ),
       ],
