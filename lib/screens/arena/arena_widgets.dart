@@ -3,8 +3,10 @@
 /// the report dialog.
 library;
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../services/arena_client.dart';
 import '../../services/bank_provider.dart';
@@ -47,6 +49,36 @@ void arenaSnack(BuildContext context, String message) {
     ..showSnackBar(SnackBar(content: Text(message)));
 }
 
+/// Tests replace this to capture shared text without a platform channel.
+@visibleForTesting
+Future<void> Function(String text, {String? subject, String? title})?
+debugArenaShare;
+
+/// Opens the phone's native share sheet with [text]. Failures (for example
+/// a platform without a share sheet, or widget tests) are shown as a snack
+/// instead of crashing the screen.
+Future<void> shareArenaText(
+  BuildContext context, {
+  required String text,
+  String? subject,
+  String? title,
+}) async {
+  try {
+    final hook = debugArenaShare;
+    if (hook != null) {
+      await hook(text, subject: subject, title: title);
+      return;
+    }
+    await SharePlus.instance.share(
+      ShareParams(text: text, subject: subject, title: title),
+    );
+  } catch (_) {
+    if (context.mounted) {
+      arenaSnack(context, 'Could not open the share sheet.');
+    }
+  }
+}
+
 class ArenaTopicChoice {
   final List<String> topics;
   final List<String> units;
@@ -61,8 +93,9 @@ Future<ArenaTopicChoice?> showArenaTopicPicker(
   BuildContext context, {
   String title = 'Choose topics',
   bool allowUnits = true,
+  Iterable<String> initial = const [],
 }) {
-  var current = <String>{};
+  var current = <String>{...initial};
   return showModalBottomSheet<ArenaTopicChoice>(
     context: context,
     isScrollControlled: true,

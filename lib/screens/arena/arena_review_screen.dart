@@ -15,12 +15,16 @@ class ArenaReviewScreen extends StatefulWidget {
   /// 'room' for a live room, 'challenge' for a squad challenge.
   final String kind;
   final String id;
+
+  /// Archived attempt id for reviewing an earlier rematch attempt.
+  final String? attempt;
   final Map<String, dynamic>? initial;
 
   const ArenaReviewScreen({
     super.key,
     required this.kind,
     required this.id,
+    this.attempt,
     this.initial,
   });
 
@@ -46,7 +50,7 @@ class _ArenaReviewScreenState extends State<ArenaReviewScreen> {
     try {
       final raw = widget.kind == 'challenge'
           ? await ArenaClient.challengeReview(widget.id)
-          : await ArenaClient.roomReview(widget.id);
+          : await ArenaClient.roomReview(widget.id, attempt: widget.attempt);
       if (!mounted) return;
       setState(() {
         _review = raw;
@@ -120,6 +124,7 @@ class _ArenaReviewScreenState extends State<ArenaReviewScreen> {
     } else {
       title = '${room?['name'] ?? 'Live room'} · ${room?['code'] ?? ''}'.trim();
       subtitle =
+          '${room?['attempt'] != null ? 'Attempt ${room!['attempt']} · ' : ''}'
           '${room?['question_count'] ?? questions.length} questions'
           '${room?['host_name'] != null ? ' · host ${room!['host_name']}' : ''}';
     }

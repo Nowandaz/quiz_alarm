@@ -148,7 +148,12 @@ class _HistoryScreenState extends State<HistoryScreen> {
     await Future.wait([_loadSessions(), _loadArena()]);
   }
 
-  Future<void> _openArena(String kind, String id, Object? canReview) async {
+  Future<void> _openArena(
+    String kind,
+    String id,
+    Object? canReview, {
+    String? attempt,
+  }) async {
     if (canReview == false) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -160,7 +165,8 @@ class _HistoryScreenState extends State<HistoryScreen> {
     await Navigator.push(
       context,
       MaterialPageRoute<void>(
-        builder: (_) => ArenaReviewScreen(kind: kind, id: id),
+        builder: (_) =>
+            ArenaReviewScreen(kind: kind, id: id, attempt: attempt),
       ),
     );
   }
@@ -427,6 +433,9 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
   Widget _arenaRoomCard(Map<String, dynamic> room) {
     final id = room['id'] as String? ?? '';
+    final roomId = room['room_id'] as String? ?? id;
+    final attemptId = room['attempt_id'] as String?;
+    final attempt = room['attempt'];
     final when = parseArenaTime(
       room['finished_at'] ?? room['started_at'] ?? room['created_at'],
     );
@@ -449,13 +458,20 @@ class _HistoryScreenState extends State<HistoryScreen> {
         ),
         title: Text(room['name'] as String? ?? 'Arena room'),
         subtitle: Text(
-          '${room['code'] ?? ''} · Host ${room['host_name'] ?? 'Learner'} · '
+          '${room['code'] ?? ''}'
+          '${attempt == null ? '' : ' · Attempt $attempt'} · '
+          'Host ${room['host_name'] ?? 'Learner'} · '
           '$label${date.isEmpty ? '' : ' · $date'}\n'
           '$correct/$answered correct · $score pts',
         ),
         isThreeLine: true,
         trailing: const Icon(Icons.chevron_right_rounded),
-        onTap: () => _openArena('room', id, room['can_review']),
+        onTap: () => _openArena(
+          'room',
+          roomId,
+          room['can_review'],
+          attempt: attemptId,
+        ),
       ),
     );
   }

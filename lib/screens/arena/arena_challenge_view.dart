@@ -414,7 +414,10 @@ class _CreateRoomDialogState extends State<_CreateRoomDialog> {
   }
 
   Future<void> _pickTopics() async {
-    final picked = await showArenaTopicPicker(context);
+    final picked = await showArenaTopicPicker(
+      context,
+      initial: _choice?.topics ?? const [],
+    );
     if (picked != null && mounted) {
       setState(() {
         _choice = picked;

@@ -32,6 +32,7 @@ class _ArenaRoomScreenState extends State<ArenaRoomScreen> {
   String? _actionError;
   bool _loading = false;
   bool _busy = false;
+  bool _editing = false;
   bool _dead = false;
   int _ticks = 0;
   Timer? _timer;
@@ -136,6 +137,48 @@ class _ArenaRoomScreenState extends State<ArenaRoomScreen> {
     if (mounted) arenaSnack(context, 'Room link copied.');
   }
 
+  Future<void> _shareRoomLink(Map<String, dynamic> room, String url) {
+    final name = room['name'] as String? ?? 'Arena room';
+    final code = room['code'] as String? ?? '';
+    return shareArenaText(
+      context,
+      text:
+          'Join my Brain O\' Clock room "$name" with code $code: $url',
+      subject: 'Join my Brain O\' Clock room',
+      title: 'Brain O\' Clock room invite',
+    );
+  }
+
+  Future<void> _editRoom() async {
+    if (_busy || _editing) return;
+    final rawRoom = _state?['room'];
+    if (rawRoom is! Map) return;
+    final room = Map<String, dynamic>.from(rawRoom);
+    setState(() {
+      _editing = true;
+      _actionError = null;
+    });
+    try {
+      final status = await ArenaClient.status();
+      if (!mounted) return;
+      final updated = await showDialog<Map<String, dynamic>>(
+        context: context,
+        builder: (_) => _EditRoomDialog(
+          status: status,
+          room: room,
+          roomId: widget.roomId,
+        ),
+      );
+      if (updated == null || !mounted) return;
+      setState(() => _adopt(updated));
+      arenaSnack(context, 'Room settings updated.');
+    } catch (e) {
+      if (mounted) setState(() => _actionError = arenaError(e));
+    } finally {
+      if (mounted) setState(() => _editing = false);
+    }
+  }
+
   Future<void> _rematch() async {
     if (_busy) return;
     setState(() {
@@ -145,9 +188,18 @@ class _ArenaRoomScreenState extends State<ArenaRoomScreen> {
     try {
       final status = await ArenaClient.status();
       if (!mounted) return;
+      final rawRoom = _state?['room'];
+      final initialTopics = rawRoom is Map
+          ? (rawRoom['topics'] as List? ?? const [])
+                .whereType<String>()
+                .toList()
+          : const <String>[];
       final setup = await showDialog<_RematchSetup>(
         context: context,
-        builder: (_) => _RematchDialog(status: status),
+        builder: (_) => _RematchDialog(
+          status: status,
+          initialTopics: initialTopics,
+        ),
       );
       if (setup == null || !mounted) return;
       final raw = await ArenaClient.rematchRoom(
@@ -419,6 +471,11 @@ class _ArenaRoomScreenState extends State<ArenaRoomScreen> {
                     onPressed: () => _copyShareLink(shareUrl),
                     icon: const Icon(Icons.copy_rounded, size: 20),
                   ),
+                  IconButton(
+                    tooltip: 'Share room link',
+                    onPressed: () => _shareRoomLink(room, shareUrl),
+                    icon: const Icon(Icons.share_rounded, size: 20),
+                  ),
                 ],
               ),
             ),
@@ -497,6 +554,12 @@ class _ArenaRoomScreenState extends State<ArenaRoomScreen> {
               ),
             ),
           ),
+        const SizedBox(height: 10),
+        OutlinedButton.icon(
+          onPressed: _busy || _editing ? null : _editRoom,
+          icon: const Icon(Icons.edit_outlined),
+          label: const Text('Edit room'),
+        ),
       ] else
         Center(
           child: Text(
@@ -514,13 +577,85 @@ class _ArenaRoomScreenState extends State<ArenaRoomScreen> {
     ];
   }
 
+  List<Widget> _getReady(Map<String, dynamic> room) {
+    final theme = Theme.of(context);
+    final startsAt = parseArenaTime(room['starts_at']);
+    final remainingMs = startsAt == null
+        ? 0
+        : startsAt.difference(_serverNow()).inMilliseconds;
+    final seconds = remainingMs <= 0 ? 0 : (remainingMs / 1000).ceil();
+    final startedAt = parseArenaTime(room['started_at']);
+    final totalMs = startsAt != null && startedAt != null
+        ? startsAt.difference(startedAt).inMilliseconds
+        : 5000;
+    final progress = totalMs <= 0
+        ? 0.0
+        : (remainingMs / totalMs).clamp(0.0, 1.0).toDouble();
+    return [
+      const SizedBox(height: 18),
+      GlossCard(
+        child: Column(
+          children: [
+            Icon(
+              Icons.timer_outlined,
+              size: 44,
+              color: theme.colorScheme.primary,
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'Get ready!',
+              style: theme.textTheme.headlineSmall,
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              '$seconds',
+              style: theme.textTheme.displayLarge?.copyWith(
+                fontWeight: FontWeight.w700,
+                color: theme.colorScheme.primary,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              seconds <= 0
+                  ? 'Loading the first question...'
+                  : 'The first question starts in $seconds second'
+                        '${seconds == 1 ? '' : 's'}.',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.bodyMedium,
+            ),
+            const SizedBox(height: 14),
+            LinearProgressIndicator(
+              value: progress,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              '${room['question_count']} questions · '
+              '${room['seconds_per_question']}s each',
+              style: theme.textTheme.bodySmall,
+            ),
+          ],
+        ),
+      ),
+      const SizedBox(height: 12),
+      Text(
+        'Questions load when the countdown ends.',
+        textAlign: TextAlign.center,
+        style: theme.textTheme.bodySmall,
+      ),
+    ];
+  }
+
   List<Widget> _playing(Map<String, dynamic> room) {
     final theme = Theme.of(context);
     final players = (_state!['players'] as List? ?? const []);
+    final currentIndex = (room['current_index'] as num? ?? 1).toInt();
+    if (currentIndex < 1) return _getReady(room);
     final answered = players.where((p) => p['answered_current'] == true).length;
     final activePlayers = players.where((p) => p['left'] != true).length;
-    final position = room['current_index'] as int? ?? 1;
-    final count = room['question_count'] as int? ?? 1;
+    final position = currentIndex;
+    final count = (room['question_count'] as num? ?? 1).toInt();
     final remaining = _remainingMs(room);
     final secondsLeft = (remaining / 1000).ceil().clamp(0, 999);
     final question = _state!['question'];
@@ -635,8 +770,9 @@ class _ArenaRoomScreenState extends State<ArenaRoomScreen> {
                 ],
                 const SizedBox(height: 10),
                 Text(
-                  'The next question starts as soon as every active player '
-                  'has answered or the timer runs out.',
+                  'Your answer stays up for at least 5 seconds. The next '
+                  'question starts once every active player has answered '
+                  'or the timer runs out.',
                   style: theme.textTheme.bodySmall,
                 ),
               ],
@@ -907,7 +1043,11 @@ class _RematchSetup {
 
 class _RematchDialog extends StatefulWidget {
   final Map<String, dynamic> status;
-  const _RematchDialog({required this.status});
+  final List<String> initialTopics;
+  const _RematchDialog({
+    required this.status,
+    this.initialTopics = const [],
+  });
 
   @override
   State<_RematchDialog> createState() => _RematchDialogState();
@@ -927,12 +1067,19 @@ class _RematchDialogState extends State<_RematchDialog> {
   @override
   void initState() {
     super.initState();
+    if (widget.initialTopics.isNotEmpty) {
+      _choice = ArenaTopicChoice(List<String>.from(widget.initialTopics), const []);
+    }
     _count = _maxQ >= 5 ? 5 : _maxQ;
     _seconds = _minS <= 30 && 30 <= _maxS ? 30 : _minS;
   }
 
   Future<void> _pickTopics() async {
-    final picked = await showArenaTopicPicker(context, title: 'Rematch topics');
+    final picked = await showArenaTopicPicker(
+      context,
+      title: 'Rematch topics',
+      initial: _choice?.topics ?? widget.initialTopics,
+    );
     if (picked != null && mounted) {
       setState(() {
         _choice = picked;
@@ -1042,6 +1189,235 @@ class _RematchDialogState extends State<_RematchDialog> {
           child: const Text('Cancel'),
         ),
         FilledButton(onPressed: _submit, child: const Text('Start rematch')),
+      ],
+    );
+  }
+}
+
+class _EditRoomDialog extends StatefulWidget {
+  final Map<String, dynamic> status;
+  final Map<String, dynamic> room;
+  final String roomId;
+  const _EditRoomDialog({
+    required this.status,
+    required this.room,
+    required this.roomId,
+  });
+
+  @override
+  State<_EditRoomDialog> createState() => _EditRoomDialogState();
+}
+
+class _EditRoomDialogState extends State<_EditRoomDialog> {
+  late final TextEditingController _nameCtrl;
+  ArenaTopicChoice? _choice;
+  late int _count;
+  late int _seconds;
+  String _reveal = 'each';
+  bool _sending = false;
+  String? _error;
+
+  int get _maxQ => (widget.status['max_questions'] as num? ?? 20).toInt();
+  int get _minS => (widget.status['min_seconds'] as num? ?? 5).toInt();
+  int get _maxS => (widget.status['max_seconds'] as num? ?? 120).toInt();
+
+  @override
+  void initState() {
+    super.initState();
+    final room = widget.room;
+    _nameCtrl = TextEditingController(text: room['name'] as String? ?? '');
+    final topics = (room['topics'] as List? ?? const [])
+        .whereType<String>()
+        .toList();
+    final units = (room['units'] as List? ?? const [])
+        .whereType<String>()
+        .toList();
+    if (topics.isNotEmpty || units.isNotEmpty) {
+      _choice = ArenaTopicChoice(topics, units);
+    }
+    final maxQ = _maxQ;
+    final count = (room['question_count'] as num? ?? (maxQ >= 5 ? 5 : maxQ))
+        .toInt();
+    _count = count.clamp(1, maxQ).toInt();
+    final minS = _minS;
+    final maxS = _maxS < minS ? minS : _maxS;
+    final seconds =
+        (room['seconds_per_question'] as num? ??
+                (minS <= 30 && 30 <= maxS ? 30 : minS))
+            .toInt();
+    _seconds = seconds.clamp(minS, maxS).toInt();
+    _reveal = room['reveal_mode'] == 'end' ? 'end' : 'each';
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickTopics() async {
+    final picked = await showArenaTopicPicker(
+      context,
+      title: 'Room topics',
+      initial: _choice?.topics ?? const [],
+    );
+    if (picked != null && mounted) {
+      setState(() {
+        _choice = picked;
+        _error = null;
+      });
+    }
+  }
+
+  Future<void> _save() async {
+    final name = _nameCtrl.text.trim();
+    if (name.isEmpty) {
+      setState(() => _error = 'Give your room a name.');
+      return;
+    }
+    if (name.length > 60) {
+      setState(() => _error = 'Keep the room name to 60 characters.');
+      return;
+    }
+    final choice = _choice;
+    if (choice == null || (choice.topics.isEmpty && choice.units.isEmpty)) {
+      setState(() => _error = 'Choose at least one topic or unit.');
+      return;
+    }
+    setState(() {
+      _sending = true;
+      _error = null;
+    });
+    try {
+      final state = await ArenaClient.updateRoom(
+        widget.roomId,
+        name: name,
+        topics: choice.topics,
+        units: choice.units,
+        questionCount: _count,
+        secondsPerQuestion: _seconds,
+        revealMode: _reveal,
+      );
+      if (mounted) Navigator.pop(context, state);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _sending = false;
+          _error = arenaError(e);
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final choice = _choice;
+    final selectedCount = choice == null
+        ? 0
+        : choice.topics.length + choice.units.length;
+    return AlertDialog(
+      title: const Text('Edit room'),
+      content: SizedBox(
+        width: 440,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: _nameCtrl,
+                enabled: !_sending,
+                maxLength: 60,
+                textCapitalization: TextCapitalization.sentences,
+                onChanged: (_) {
+                  if (_error != null) setState(() => _error = null);
+                },
+                decoration: const InputDecoration(
+                  labelText: 'Room name',
+                  hintText: 'e.g. Friday night revision',
+                ),
+              ),
+              const SizedBox(height: 4),
+              OutlinedButton.icon(
+                onPressed: _sending ? null : _pickTopics,
+                icon: const Icon(Icons.topic_outlined),
+                label: Text(
+                  selectedCount == 0
+                      ? 'Choose topics or units'
+                      : 'Selected $selectedCount topic'
+                            '${selectedCount == 1 ? '' : 's'}',
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'Questions: $_count (max $_maxQ)',
+                style: theme.textTheme.labelLarge,
+              ),
+              Slider(
+                value: _count.clamp(1, _maxQ).toDouble(),
+                min: 1,
+                max: _maxQ.toDouble(),
+                divisions: _maxQ > 1 ? _maxQ - 1 : null,
+                label: '$_count',
+                onChanged: _sending
+                    ? null
+                    : (v) => setState(() => _count = v.round()),
+              ),
+              Text(
+                'Seconds per question: $_seconds',
+                style: theme.textTheme.labelLarge,
+              ),
+              Slider(
+                value: _seconds.clamp(_minS, _maxS).toDouble(),
+                min: _minS.toDouble(),
+                max: _maxS.toDouble(),
+                divisions: _maxS > _minS ? _maxS - _minS : null,
+                label: '${_seconds}s',
+                onChanged: _sending
+                    ? null
+                    : (v) => setState(() => _seconds = v.round()),
+              ),
+              const SizedBox(height: 6),
+              Text('Answers reveal', style: theme.textTheme.labelLarge),
+              const SizedBox(height: 6),
+              SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(value: 'each', label: Text('After each')),
+                  ButtonSegment(value: 'end', label: Text('At the end')),
+                ],
+                selected: {_reveal},
+                onSelectionChanged: _sending
+                    ? null
+                    : (v) => setState(() => _reveal = v.first),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'The room code, link and players stay the same.',
+                style: theme.textTheme.bodySmall,
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  _error!,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.error,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _sending ? null : () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _sending ? null : _save,
+          child: Text(_sending ? 'Saving...' : 'Save changes'),
+        ),
       ],
     );
   }

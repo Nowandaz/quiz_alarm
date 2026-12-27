@@ -41,6 +41,21 @@ void main() {
     await ArenaClient.room('r1');
     await ArenaClient.roomQuestion('r1');
     await ArenaClient.startRoom('r1');
+    await ArenaClient.updateRoom(
+      'r1',
+      name: ' Updated ',
+      topics: ['t2'],
+      questionCount: 2,
+      secondsPerQuestion: 25,
+      revealMode: 'end',
+    );
+    await ArenaClient.updateRoom(
+      'r1',
+      topics: ['t1'],
+      units: ['u1'],
+      questionCount: 1,
+      secondsPerQuestion: 10,
+    );
     await ArenaClient.answerRoom(
       'r1',
       questionId: 'q1',
@@ -54,6 +69,7 @@ void main() {
       secondsPerQuestion: 20,
     );
     await ArenaClient.roomReview('r1');
+    await ArenaClient.roomReview('r1', attempt: 'a0000000-0000-0000-0000-0000000000a1');
     await ArenaClient.leaveRoom('r1');
     await ArenaClient.squads();
     await ArenaClient.createSquad(
@@ -120,6 +136,12 @@ void main() {
       'GET /v1/arena/rooms/r1 ',
       'GET /v1/arena/rooms/r1/question ',
       'POST /v1/arena/rooms/r1/start {}',
+      'POST /v1/arena/rooms/r1/update '
+          '{"name":"Updated","topics":["t2"],"units":[],'
+          '"question_count":2,"seconds_per_question":25,"reveal_mode":"end"}',
+      'POST /v1/arena/rooms/r1/update '
+          '{"topics":["t1"],"units":["u1"],"question_count":1,'
+          '"seconds_per_question":10,"reveal_mode":"each"}',
       'POST /v1/arena/rooms/r1/answer '
           '{"question_id":"q1","answer":"Adrenaline",'
           '"client_answer_id":"ans-1"}',
@@ -127,6 +149,7 @@ void main() {
           '{"topics":["t2"],"units":[],"question_count":3,'
           '"seconds_per_question":20,"reveal_mode":"each"}',
       'GET /v1/arena/rooms/r1/review ',
+      'GET /v1/arena/rooms/r1/review?attempt=a0000000-0000-0000-0000-0000000000a1 ',
       'POST /v1/arena/rooms/r1/leave {}',
       'GET /v1/arena/squads ',
       'POST /v1/arena/squads '

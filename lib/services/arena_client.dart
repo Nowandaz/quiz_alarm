@@ -160,6 +160,28 @@ class ArenaClient {
   static Future<Map<String, dynamic>> startRoom(String id) =>
       _post('/v1/arena/rooms/$id/start');
 
+  /// Host edits the room's setup while it is still in the lobby. The room
+  /// id, code, link and players stay the same.
+  static Future<Map<String, dynamic>> updateRoom(
+    String id, {
+    String? name,
+    List<String> topics = const [],
+    List<String> units = const [],
+    required int questionCount,
+    required int secondsPerQuestion,
+    String revealMode = 'each',
+  }) {
+    final cleanName = name?.trim();
+    return _post('/v1/arena/rooms/$id/update', {
+      'name': ?cleanName,
+      'topics': topics,
+      'units': units,
+      'question_count': questionCount,
+      'seconds_per_question': secondsPerQuestion,
+      'reveal_mode': revealMode,
+    });
+  }
+
   static Future<Map<String, dynamic>> answerRoom(
     String roomId, {
     required String questionId,
@@ -192,9 +214,13 @@ class ArenaClient {
   });
 
   /// Every question from a finished room with the caller's answer and the
-  /// correct answer.
-  static Future<Map<String, dynamic>> roomReview(String id) =>
-      _get('/v1/arena/rooms/$id/review');
+  /// correct answer. Pass [attempt] (an archived attempt id) to review an
+  /// earlier rematch attempt of the same room.
+  static Future<Map<String, dynamic>> roomReview(String id, {String? attempt}) {
+    final archive = attempt == null || attempt.isEmpty ? null : attempt;
+    final query = Uri(queryParameters: {'attempt': ?archive}).query;
+    return _get('/v1/arena/rooms/$id/review${query.isEmpty ? '' : '?$query'}');
+  }
 
   // ------------------------------------------------------------------ squads
 

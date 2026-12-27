@@ -1512,6 +1512,19 @@ class _ArenaSquadDetailScreenState extends State<ArenaSquadDetailScreen>
                   onPressed: () => _copyValue('Squad link', shareUrl),
                   icon: const Icon(Icons.link_rounded, size: 20),
                 ),
+                IconButton(
+                  tooltip: 'Share squad link',
+                  onPressed: () => shareArenaText(
+                    context,
+                    text:
+                        'Join my Brain O\' Clock squad '
+                        '"${squad['name'] ?? 'Study squad'}" with invite code '
+                        '$code: $shareUrl',
+                    subject: 'Join my Brain O\' Clock squad',
+                    title: 'Brain O\' Clock squad invite',
+                  ),
+                  icon: const Icon(Icons.share_rounded, size: 20),
+                ),
               ],
             ),
           ),
@@ -1828,6 +1841,7 @@ class _ProposeDialogState extends State<_ProposeDialog> {
       context,
       title: 'Challenge topics',
       allowUnits: false,
+      initial: _choice?.topics ?? const [],
     );
     if (picked != null && mounted) setState(() => _choice = picked);
   }

@@ -13,6 +13,7 @@ import 'package:quiz_alarm/screens/arena/arena_challenge_play_screen.dart';
 import 'package:quiz_alarm/screens/arena/arena_notices_screen.dart';
 import 'package:quiz_alarm/screens/arena/arena_room_screen.dart';
 import 'package:quiz_alarm/screens/arena/arena_squads_view.dart';
+import 'package:quiz_alarm/screens/arena/arena_widgets.dart';
 import 'package:quiz_alarm/screens/history_screen.dart';
 import 'package:quiz_alarm/screens/tabs/arena_tab.dart';
 import 'package:quiz_alarm/services/arena_client.dart';
@@ -70,69 +71,83 @@ Map<String, dynamic> roomState({
   required String status,
   int currentIndex = 0,
   String reveal = 'each',
+  String name = 'Physiology finals',
+  int questionCount = 2,
+  int secondsPerQuestion = 30,
+  int attempt = 1,
+  List<String> topics = const ['t1'],
+  List<String> units = const [],
+  DateTime? startsAt,
   Map<String, dynamic>? question,
   Map<String, dynamic>? yourAnswer,
   List<dynamic>? results,
-}) => {
-  'room': {
-    'id': 'r1',
-    'code': 'ACDF34',
-    'name': 'Physiology finals',
-    'share_url': 'https://brainoclock.onrender.com/join.html?room=ACDF34',
-    'host_id': 'host',
-    'host_name': 'Host One',
-    'status': status,
-    'question_count': 2,
-    'seconds_per_question': 30,
-    'reveal_mode': reveal,
-    'uses_premium': false,
-    'current_index': currentIndex,
-    'question_started_at': nowIso(),
-    'question_deadline': DateTime.now()
-        .toUtc()
-        .add(const Duration(seconds: 30))
-        .toIso8601String(),
-    'expires_at': DateTime.now()
-        .toUtc()
-        .add(const Duration(minutes: 30))
-        .toIso8601String(),
-    'started_at': status == 'playing' ? nowIso() : null,
-    'finished_at': status == 'lobby' ? null : nowIso(),
-    'created_at': nowIso(),
-    'is_host': isHost,
-    'server_time': nowIso(),
-  },
-  'players': [
-    {
-      'user_id': 'host',
-      'display_name': 'Host One',
-      'is_host': true,
-      'is_you': isHost,
-      'left': false,
-      'answered_current': false,
+}) {
+  final now = DateTime.now().toUtc();
+  final inCountdown = status == 'playing' && currentIndex < 1;
+  final startAt =
+      startsAt ??
+      (inCountdown ? now.add(const Duration(seconds: 5)) : null);
+  return {
+    'room': {
+      'id': 'r1',
+      'code': 'ACDF34',
+      'name': name,
+      'share_url': 'https://brainoclock.onrender.com/join.html?room=ACDF34',
+      'host_id': 'host',
+      'host_name': 'Host One',
+      'status': status,
+      'question_count': questionCount,
+      'seconds_per_question': secondsPerQuestion,
+      'reveal_mode': reveal,
+      'uses_premium': false,
+      'current_index': currentIndex,
+      'attempt': attempt,
+      'starts_at': startAt?.toIso8601String(),
+      'question_started_at': inCountdown ? null : now.toIso8601String(),
+      'question_deadline': inCountdown
+          ? null
+          : now.add(const Duration(seconds: 30)).toIso8601String(),
+      'expires_at': now.add(const Duration(minutes: 30)).toIso8601String(),
+      'started_at': status == 'playing' ? now.toIso8601String() : null,
+      'finished_at': status == 'lobby' ? null : now.toIso8601String(),
+      'created_at': now.toIso8601String(),
+      'topics': topics,
+      'units': units,
+      'is_host': isHost,
+      'server_time': now.toIso8601String(),
     },
-    {
-      'user_id': 'guest',
-      'display_name': 'Free Two',
-      'is_host': false,
-      'is_you': !isHost,
+    'players': [
+      {
+        'user_id': 'host',
+        'display_name': 'Host One',
+        'is_host': true,
+        'is_you': isHost,
+        'left': false,
+        'answered_current': false,
+      },
+      {
+        'user_id': 'guest',
+        'display_name': 'Free Two',
+        'is_host': false,
+        'is_you': !isHost,
+        'left': false,
+        'answered_current': false,
+      },
+    ],
+    'you': {
+      'user_id': isHost ? 'host' : 'guest',
       'left': false,
-      'answered_current': false,
+      'answered_current': yourAnswer != null,
+      'score': 0,
+      'correct_count': 0,
+      'answered_count': 0,
+      'total_time_ms': 0,
     },
-  ],
-  'you': {
-    'user_id': isHost ? 'host' : 'guest',
-    'left': false,
-    'answered_current': yourAnswer != null,
-    'score': 0,
-    'correct_count': 0,
-    'answered_count': 0,
-    'total_time_ms': 0,
-  },
-  'question': question,
-  'your_answer': yourAnswer,
-  'results': results ?? const [],
-};
+    'question': question,
+    'your_answer': yourAnswer,
+    'results': results ?? const [],
+  };
+}
 
 Map<String, dynamic> liveQuestion() => {
   'position': 1,
@@ -146,9 +161,11 @@ Map<String, dynamic> liveQuestion() => {
 void main() {
   setUp(() async {
     ArenaRealtime.enabled = false;
+    debugArenaShare = null;
     await resetApp(signedIn: true);
   });
   tearDown(() {
+    debugArenaShare = null;
     ArenaRealtime.enabled = true;
   });
 
@@ -156,6 +173,8 @@ void main() {
     tester,
   ) async {
     final calls = <String>[];
+    final shared = <String>[];
+    debugArenaShare = (text, {subject, title}) async => shared.add(text);
     final lobby = roomState(isHost: false, status: 'lobby');
     ArenaClient.httpClient = MockClient((req) async {
       final path = apiPath(req);
@@ -193,6 +212,15 @@ void main() {
     expect(find.textContaining('Free Two'), findsOneWidget);
     expect(find.text('Waiting for the host to start...'), findsOneWidget);
 
+    await tester.tap(find.byTooltip('Share room link'));
+    await settle(tester);
+    expect(shared, hasLength(1));
+    expect(shared.single, contains('ACDF34'));
+    expect(
+      shared.single,
+      contains('https://brainoclock.onrender.com/join.html?room=ACDF34'),
+    );
+
     await tester.tap(find.widgetWithText(TextButton, 'Leave'));
     await settle(tester);
     expect(find.text('Live rooms'), findsOneWidget);
@@ -203,7 +231,7 @@ void main() {
     await tester.pump(const Duration(seconds: 11));
   });
 
-  testWidgets('host starts a room and answers with server-marked score', (
+  testWidgets('host starts a room, gets ready, then answers with server score', (
     tester,
   ) async {
     await QuestionRepository.ensureReady();
@@ -211,14 +239,21 @@ void main() {
     final before = (await db.query('questions')).length;
     var phase = 'lobby';
     final question = liveQuestion();
-    Map<String, dynamic> state() => phase == 'lobby'
-        ? roomState(isHost: true, status: 'lobby')
-        : roomState(
-            isHost: true,
-            status: 'playing',
-            currentIndex: 1,
-            question: question,
-          );
+    Map<String, dynamic> state() => switch (phase) {
+      'lobby' => roomState(isHost: true, status: 'lobby'),
+      'countdown' => roomState(
+        isHost: true,
+        status: 'playing',
+        currentIndex: 0,
+        startsAt: DateTime.now().toUtc().add(const Duration(seconds: 5)),
+      ),
+      _ => roomState(
+        isHost: true,
+        status: 'playing',
+        currentIndex: 1,
+        question: question,
+      ),
+    };
 
     final answerBodies = <Map<String, dynamic>>[];
     ArenaClient.httpClient = MockClient((req) async {
@@ -227,7 +262,7 @@ void main() {
         return ok(state());
       }
       if (path == '/v1/arena/rooms/r1/start') {
-        phase = 'playing';
+        phase = 'countdown';
         return ok(state());
       }
       if (path == '/v1/arena/rooms/r1/answer') {
@@ -264,6 +299,15 @@ void main() {
     await tester.tap(find.text('Start room'));
     await settle(tester);
 
+    // The room first shows a get-ready countdown with no question loaded.
+    expect(find.text('Get ready!'), findsOneWidget);
+    expect(find.textContaining('The first question starts in'), findsOneWidget);
+    expect(find.text('Which hormone raises blood glucose?'), findsNothing);
+
+    // Once the countdown ends, the next poll brings the first question.
+    phase = 'playing';
+    await tester.pump(const Duration(seconds: 2));
+    await settle(tester);
     expect(find.text('Question 1 of 2'), findsOneWidget);
     expect(find.text('Which hormone raises blood glucose?'), findsOneWidget);
     await tester.enterText(find.byType(TextField).first, 'Glucagon');
@@ -273,10 +317,7 @@ void main() {
     expect(find.text('Correct!'), findsOneWidget);
     expect(find.textContaining('+1417 pts'), findsOneWidget);
     expect(
-      find.text(
-        'The next question starts as soon as every active player '
-        'has answered or the timer runs out.',
-      ),
+      find.textContaining('stays up for at least 5 seconds'),
       findsOneWidget,
     );
     expect(answerBodies, hasLength(1));
@@ -299,6 +340,75 @@ void main() {
       ),
       isFalse,
     );
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 2));
+  });
+
+  testWidgets('host edits lobby setup keeping the same room and code', (
+    tester,
+  ) async {
+    final updateBodies = <Map<String, dynamic>>[];
+    var updated = false;
+    Map<String, dynamic> state() => updated
+        ? roomState(
+            isHost: true,
+            status: 'lobby',
+            name: 'Renamed finals',
+            reveal: 'end',
+            topics: const ['t2'],
+          )
+        : roomState(isHost: true, status: 'lobby');
+
+    ArenaClient.httpClient = MockClient((req) async {
+      final path = apiPath(req);
+      if (path == '/v1/arena/status') return ok(status(canHost: true));
+      if (path == '/v1/arena/rooms/r1' && req.method == 'GET') {
+        return ok(state());
+      }
+      if (path == '/v1/arena/rooms/r1/update') {
+        final body = decodeBody(req);
+        updateBodies.add(body);
+        updated = true;
+        return ok(state());
+      }
+      return http.Response('unexpected ${req.method} $path', 500);
+    });
+
+    await show(tester, const ArenaRoomScreen(roomId: 'r1'));
+    expect(find.text('Physiology finals'), findsWidgets);
+    expect(find.text('Edit room'), findsOneWidget);
+    await tester.tap(find.text('Edit room'));
+    await settle(tester);
+
+    final dialog = find.byType(AlertDialog);
+    expect(dialog, findsOneWidget);
+    expect(
+      find.descendant(of: dialog, matching: find.text('Selected 1 topic')),
+      findsOneWidget,
+    );
+    final nameField = find.descendant(
+      of: dialog,
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(nameField, '  Renamed finals  ');
+    await tester.tap(find.text('At the end'));
+    await tester.pump();
+    await tester.tap(find.text('Save changes'));
+    await settle(tester);
+
+    expect(updateBodies, hasLength(1));
+    expect(updateBodies.single['name'], 'Renamed finals');
+    expect(updateBodies.single['topics'], ['t1']);
+    expect(updateBodies.single['units'], isEmpty);
+    expect(updateBodies.single['question_count'], 2);
+    expect(updateBodies.single['seconds_per_question'], 30);
+    expect(updateBodies.single['reveal_mode'], 'end');
+
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.text('Renamed finals'), findsWidgets);
+    expect(find.text('ACDF34'), findsOneWidget);
+    expect(find.text('Reveal at end'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 2));
@@ -371,10 +481,83 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
   });
 
+  testWidgets('submitted answer stays revealed while the server holds it', (
+    tester,
+  ) async {
+    var answered = false;
+    ArenaClient.httpClient = MockClient((req) async {
+      final path = apiPath(req);
+      if (path == '/v1/arena/rooms/r1' && req.method == 'GET') {
+        return ok(
+          roomState(
+            isHost: true,
+            status: 'playing',
+            currentIndex: 1,
+            question: answered ? null : liveQuestion(),
+            yourAnswer: answered
+                ? {
+                    'position': 1,
+                    'question_id': 'arena-q1',
+                    'answered_at': nowIso(),
+                    'submitted': true,
+                    'answer': 'Glucagon',
+                    'correct': true,
+                    'elapsed_ms': 1200,
+                    'points': 1417,
+                    'correct_answer': 'Glucagon',
+                    'explanation': 'Raises blood glucose.',
+                  }
+                : null,
+          ),
+        );
+      }
+      if (path == '/v1/arena/rooms/r1/answer') {
+        answered = true;
+        return ok({
+          'reveal_mode': 'each',
+          'room_status': 'playing',
+          'finished': false,
+          'answer': {
+            'position': 1,
+            'question_id': 'arena-q1',
+            'submitted': true,
+            'correct': true,
+            'elapsed_ms': 1200,
+            'points': 1417,
+            'correct_answer': 'Glucagon',
+            'explanation': 'Raises blood glucose.',
+          },
+        });
+      }
+      return http.Response('unexpected $path', 500);
+    });
+
+    await show(tester, const ArenaRoomScreen(roomId: 'r1'));
+    await tester.enterText(find.byType(TextField).first, 'Glucagon');
+    await tester.tap(find.text('Submit answer'));
+    await settle(tester);
+
+    expect(find.text('Correct!'), findsOneWidget);
+    expect(find.textContaining('+1417 pts'), findsOneWidget);
+
+    // Still held by the server: a polled state without a live question keeps
+    // the revealed answer visible.
+    await tester.pump(const Duration(seconds: 2));
+    await settle(tester);
+    expect(find.text('Correct!'), findsOneWidget);
+    expect(find.textContaining('+1417 pts'), findsOneWidget);
+    expect(find.text('Which hormone raises blood glucose?'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 2));
+  });
+
   testWidgets('squad detail shows members, approval, challenge and board', (
     tester,
   ) async {
     final decided = <Map<String, dynamic>>[];
+    final shared = <String>[];
+    debugArenaShare = (text, {subject, title}) async => shared.add(text);
     final squad = {
       'id': 's1',
       'name': 'Study crew',
@@ -562,6 +745,16 @@ void main() {
     );
     expect(find.text('Members (2)'), findsOneWidget);
     expect(find.text('Free Two'), findsOneWidget);
+
+    await tester.ensureVisible(find.byTooltip('Share squad link'));
+    await tester.tap(find.byTooltip('Share squad link'));
+    await settle(tester);
+    expect(shared, hasLength(1));
+    expect(shared.single, contains('INV123'));
+    expect(
+      shared.single,
+      contains('https://brainoclock.onrender.com/join.html?squad=INV123'),
+    );
 
     // Challenges holds proposals and the posting action.
     await tester.tap(find.text('Challenges'));
@@ -1082,7 +1275,30 @@ void main() {
         return ok({
           'rooms': [
             {
+              'kind': 'room',
+              'id': 'a1',
+              'room_id': 'r1',
+              'attempt_id': 'a1',
+              'attempt': 1,
+              'code': 'ACDF34',
+              'name': 'Physiology finals',
+              'host_name': 'Host One',
+              'status': 'finished',
+              'your_score': 900,
+              'your_correct': 1,
+              'your_answered': 2,
+              'can_review': true,
+              'finished_at': DateTime.now()
+                  .toUtc()
+                  .subtract(const Duration(minutes: 5))
+                  .toIso8601String(),
+            },
+            {
+              'kind': 'room',
               'id': 'r1',
+              'room_id': 'r1',
+              'attempt_id': null,
+              'attempt': 2,
               'code': 'ACDF34',
               'name': 'Physiology finals',
               'host_name': 'Host One',
@@ -1112,18 +1328,23 @@ void main() {
         });
       }
       if (path == '/v1/arena/rooms/r1/review') {
+        final attempt = req.url.queryParameters['attempt'];
+        final archived = attempt == 'a1';
         return ok({
           'room': {
             'name': 'Physiology finals',
             'code': 'ACDF34',
             'question_count': 2,
             'host_name': 'Host One',
+            'attempt': archived ? 1 : 2,
           },
           'questions': [
             {
               'position': 1,
               'type': 'saq',
-              'text': 'Room review question',
+              'text': archived
+                  ? 'Old archived question'
+                  : 'Room review question',
               'options': <String>[],
               'image_path': '',
               'your_answer': {
@@ -1172,11 +1393,21 @@ void main() {
 
     await tester.runAsync(QuestionRepository.ensureReady);
     await show(tester, const HistoryScreen());
-    expect(find.text('Physiology finals'), findsOneWidget);
+    expect(find.text('Physiology finals'), findsNWidgets(2));
     expect(find.text('Study crew'), findsOneWidget);
+    expect(find.textContaining('Attempt 1'), findsOneWidget);
+    expect(find.textContaining('Attempt 2'), findsOneWidget);
     expect(find.textContaining('1/2 correct · 1417 pts'), findsOneWidget);
+    expect(find.textContaining('1/2 correct · 900 pts'), findsOneWidget);
 
-    await tester.tap(find.text('Physiology finals'));
+    await tester.tap(find.textContaining('Attempt 1'));
+    await settle(tester);
+    expect(find.text('Old archived question'), findsOneWidget);
+    expect(find.textContaining('Attempt 1 · 2 questions'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.textContaining('Attempt 2'));
     await settle(tester);
     expect(find.text('Room review question'), findsOneWidget);
     expect(find.text('Correct answer'), findsOneWidget);
@@ -1187,6 +1418,44 @@ void main() {
     await settle(tester);
     expect(find.text('Challenge review question'), findsOneWidget);
     expect(find.text('Because.'), findsOneWidget);
+  });
+
+  testWidgets('topic picker opens with previously chosen topics selected', (
+    tester,
+  ) async {
+    await tester.runAsync(QuestionRepository.ensureReady);
+    ArenaTopicChoice? result;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => Center(
+              child: FilledButton(
+                onPressed: () async {
+                  result = await showArenaTopicPicker(
+                    context,
+                    initial: const ['t1'],
+                  );
+                },
+                child: const Text('Pick topics'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Pick topics'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(find.text('1 topic selected'), findsOneWidget);
+    expect(find.text('Use selection'), findsOneWidget);
+
+    await tester.tap(find.text('Use selection'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(result, isNotNull);
+    expect(result!.topics, ['t1']);
   });
 
   testWidgets('existing accounts choose a username on first Arena entry', (
